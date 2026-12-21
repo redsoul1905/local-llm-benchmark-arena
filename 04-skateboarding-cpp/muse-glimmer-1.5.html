@@ -3,43 +3,81 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Muse Glimmer 1.5 30B — C++ Skateboarding Game</title>
+<title>Muse Glimmer 1.5 30B — GOLDEN STATE SKATEPARK &#x27;97 (Live C++ WASM)</title>
 <style>
-  :root { --bg:#0b0f17; --card:#131a27; --border:#25324a; --text:#e5edf9; --dim:#8fa0bd; --ok:#22c55e; --fail:#f59e0b; --accent:#38bdf8; }
+  :root { --bg:#0b0f17; --card:#131a27; --border:#25324a; --text:#e5edf9; --dim:#94a3b8; --ok:#22c55e; --accent:#38bdf8; --err:#ef4444; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; padding:16px; }
-  .top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; background:var(--card); border:1px solid var(--border); border-radius:10px; margin-bottom:12px; }
-  .title { font-weight:700; font-size:15px; }
-  .sub { font-size:12px; color:var(--dim); font-family:ui-monospace,monospace; }
-  .badge { padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700; font-family:ui-monospace,monospace; }
-  .badge.ok { background:rgba(34,197,94,0.16); color:#86efac; border:1px solid rgba(34,197,94,0.4); }
-  .badge.fail { background:rgba(245,158,11,0.16); color:#fcd34d; border:1px solid rgba(245,158,11,0.4); }
-  .btn { padding:6px 10px; border-radius:7px; border:1px solid var(--border); background:#1a2336; color:var(--text); font-size:12px; font-weight:600; text-decoration:none; cursor:pointer; }
-  .btn:hover { border-color:var(--accent); }
-  .checks { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
-  .chk { font-size:11.5px; font-family:ui-monospace,monospace; padding:3px 8px; border-radius:6px; border:1px solid var(--border); }
-  .chk.yes { background:rgba(34,197,94,0.12); color:#86efac; border-color:rgba(34,197,94,0.3); }
-  .chk.no { background:rgba(239,68,68,0.12); color:#fca5a5; border-color:rgba(239,68,68,0.3); }
-  .diag { background:#111521; border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:12px; font-family:ui-monospace,monospace; font-size:11.5px; color:#fcd34d; white-space:pre-wrap; max-height:140px; overflow:auto; }
-  pre.code { margin:0; background:#0d121c; border:1px solid var(--border); border-radius:10px; padding:12px; overflow:auto; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:12px; line-height:1.5; color:#dbeafe; max-height:calc(100vh - 230px); }
-  .ln { color:#4b5c7a; user-select:none; margin-right:10px; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; }
+  body { display:flex; flex-direction:column; overflow:hidden; }
+  .topbar {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+    padding:8px 12px; background:var(--card); border-bottom:1px solid var(--border); flex:0 0 auto;
+  }
+  .title-wrap { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .title-wrap strong { font-size:13.5px; }
+  .sub { font-size:11.5px; color:var(--dim); font-family:ui-monospace,monospace; }
+  .badge {
+    padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; font-family:ui-monospace,monospace;
+    background:rgba(56,189,248,0.15); color:#7dd3fc; border:1px solid rgba(56,189,248,0.35);
+  }
+  .badge.ok { background:rgba(34,197,94,0.16); color:#86efac; border-color:rgba(34,197,94,0.4); }
+  .badge.err { background:rgba(239,68,68,0.18); color:#fca5a5; border-color:rgba(239,68,68,0.4); }
+  .actions { display:flex; gap:6px; align-items:center; }
+  .btn {
+    background:#1a2234; color:var(--text); border:1px solid var(--border); border-radius:7px;
+    padding:5px 10px; font-size:11.5px; font-weight:600; cursor:pointer; text-decoration:none;
+  }
+  .btn:hover { border-color:var(--accent); color:#fff; }
+  .btn.active { background:rgba(56,189,248,0.2); border-color:var(--accent); color:#e0f2fe; }
+  .stage {
+    flex:1 1 auto; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:#06090f; position:relative; min-height:0; padding:6px;
+  }
+  canvas#canvas {
+    max-width:100%; max-height:100%; width:auto; height:auto; display:block;
+    border-radius:8px; border:1px solid #1e293b; background:#000; outline:none;
+    box-shadow:0 12px 36px rgba(0,0,0,0.55); cursor:pointer;
+  }
+  canvas#canvas:focus { border-color:var(--accent); box-shadow:0 0 0 2px rgba(56,189,248,0.35); }
+  .controls-bar {
+    flex:0 0 auto; padding:6px 12px; background:#0f1624; border-top:1px solid var(--border);
+    font-family:ui-monospace,monospace; font-size:11px; color:#cbd5e1;
+    display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;
+  }
+  .focus-hint { color:#7dd3fc; font-weight:600; }
+  .code-pane {
+    display:none; flex:1 1 auto; overflow:auto; padding:14px; background:#090d14;
+  }
+  .code-pane.open { display:block; }
+  pre.code {
+    margin:0; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; line-height:1.45;
+    color:#d6e2f5; white-space:pre;
+  }
+  .ln { color:#4b5b78; user-select:none; margin-right:8px; }
 </style>
 </head>
 <body>
-  <div class="top">
-    <div>
-      <div class="title">Muse Glimmer 1.5 30B — C++ Skateboarding Source (1566 lines)</div>
-      <div class="sub">Hermes Sandbox · Detected API: Standard C++ / Terminal · 2494.79s · 23 tool calls</div>
+  <div class="topbar">
+    <div class="title-wrap">
+      <strong>Muse Glimmer 1.5 30B</strong>
+      <span class="sub">GOLDEN STATE SKATEPARK &#x27;97 · Pure C++17 ANSI Terminal → WebAssembly · 1566 lines</span>
+      <span class="badge" id="wasmStatus">Loading WASM…</span>
+      <span class="badge ok">g++ OK</span>
     </div>
-    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-      <span class="badge ok">g++ Compilation: PASSED</span>
-      <a class="btn" href="muse-glimmer-1.5.cpp" download>↓ Download .cpp</a>
-      <button class="btn" onclick="navigator.clipboard.writeText(document.getElementById('rawcpp').textContent)">Copy</button>
+    <div class="actions">
+      <button class="btn active" id="btnPlay" onclick="setMode('play')">▶ Play Live</button>
+      <button class="btn" id="btnCode" onclick="setMode('code')">&lt;/&gt; C++ Source</button>
+      <button class="btn" onclick="location.reload()">↻ Restart</button>
+      <a class="btn" href="muse-glimmer-1.5.cpp" download>⬇ .cpp</a>
     </div>
   </div>
-  <div class="checks"><span class="chk yes">✓ Boardwalk / Skatepark</span><span class="chk yes">✓ Physics / Gravity / Ollie</span><span class="chk yes">✓ Trick System</span><span class="chk yes">✓ Rail Grinding</span><span class="chk yes">✓ Combo &amp; Score</span><span class="chk yes">✓ Follow Camera</span><span class="chk yes">✓ NPC Walkers</span><span class="chk yes">✓ Fail State / Bail</span><span class="chk yes">✓ Limitations Section</span></div>
-  
-  <pre class="code"><span class="ln">   1</span> // ============================================================================
+
+  <div class="stage" id="playPane" onclick="document.getElementById('canvas').focus()">
+    <canvas id="canvas" width="1100" height="646" tabindex="0"></canvas>
+  </div>
+
+  <div class="code-pane" id="codePane">
+    <pre class="code"><span class="ln">   1</span> // ============================================================================
 <span class="ln">   2</span> //  GOLDEN STATE SKATEPARK &#x27;97
 <span class="ln">   3</span> //  A late-90s California boardwalk skateboarding game in a single C++ file.
 <span class="ln">   4</span> //
@@ -1605,1572 +1643,222 @@
 <span class="ln">1564</span> //   * Best score lives only in memory; persisting it to a file, adding
 <span class="ln">1565</span> //     gamepad support, and a proper level editor would be next steps.
 <span class="ln">1566</span> // ============================================================================</pre>
-  <script type="text/plain" id="rawcpp">// ============================================================================
-//  GOLDEN STATE SKATEPARK &#x27;97
-//  A late-90s California boardwalk skateboarding game in a single C++ file.
-//
-//  BUILD (no external libraries or assets required -- only a C++17 compiler):
-//      g++ -std=c++17 -O2 -Wall -Wextra -o skateboarding skateboarding.cpp
-//
-//  RUN:
-//      ./skateboarding              interactive game (needs a terminal &gt;= 80x24)
-//      ./skateboarding --demo 12    scripted showcase, prints frames to stdout
-//      ./skateboarding --selftest   headless physics/scoring tests, exit 0 = pass
-//      ./skateboarding --help       usage
-//
-//  CONTROLS:
-//      LEFT / RIGHT  or  A / D      push (accelerate) / turn around
-//      UP / W / SPACE               ollie (crouch, then pop)
-//      DOWN / S                     grind (press while falling onto a rail)
-//      J / Z                        kickflip            K / X  heelflip
-//      L / C                        360 shove-it        I  melon grab
-//      O                            indy grab (press again to release)
-//      P                            pause               R  restart run
-//      ENTER                        start / restart     Q / ESC  quit (ESC pauses in play)
-//
-//  THE IDEA: push around the park, ollie onto rails to grind, chain flips,
-//  spins and grabs into combos, and land clean to bank the points. Land a
-//  trick half-finished, land while still holding a grab, or clip a tourist
-//  at speed and you bail -- three bails ends the run.
-// ============================================================================
+  </div>
 
-#include &lt;algorithm&gt;
-#include &lt;array&gt;
-#include &lt;chrono&gt;
-#include &lt;cmath&gt;
-#include &lt;cstddef&gt;
-#include &lt;cstdio&gt;
-#include &lt;cstring&gt;
-#include &lt;iostream&gt;
-#include &lt;random&gt;
-#include &lt;string&gt;
-#include &lt;thread&gt;
-#include &lt;utility&gt;
-#include &lt;vector&gt;
+  <div class="controls-bar">
+    <span>ENTER Start · A/D or ←/→ Push/Turn · W/SPACE Ollie · S Grind · J/K/L/I/O Tricks/Grabs · R Restart · P Pause</span>
+    <span class="focus-hint">Click game canvas to capture keyboard</span>
+  </div>
 
-#if defined(__unix__) || defined(__APPLE__)
-#include &lt;fcntl.h&gt;
-#include &lt;sys/ioctl.h&gt;
-#include &lt;termios.h&gt;
-#include &lt;unistd.h&gt;
-#define SKATE_POSIX 1
-#endif
-
-namespace {
-
-// ---------------------------------------------------------------------------
-// 1. UTILITIES
-// ---------------------------------------------------------------------------
-
-constexpr double kPi = 3.14159265358979323846;
-
-double clampd(double v, double lo, double hi) { return std::max(lo, std::min(hi, v)); }
-double lerp(double a, double b, double t) { return a + (b - a) * t; }
-double signd(double v) { return (v &lt; 0.0) ? -1.0 : 1.0; }
-
-std::string padRight(const std::string &amp;s, std::size_t w) {
-    if (s.size() &gt;= w) return s.substr(0, w);
-    return s + std::string(w - s.size(), &#x27; &#x27;);
-}
-std::string centered(const std::string &amp;s, int w) {
-    if (static_cast&lt;int&gt;(s.size()) &gt;= w) return s.substr(0, static_cast&lt;std::size_t&gt;(w));
-    return std::string(static_cast&lt;std::size_t&gt;((w - static_cast&lt;int&gt;(s.size())) / 2), &#x27; &#x27;) + s;
-}
-std::string sixDigits(long v) {
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), &quot;%06ld&quot;, v);
-    return std::string(buf);
-}
-std::string twoDecimals(double v) {
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), &quot;%.2f&quot;, v);
-    return std::string(buf);
-}
-
-// ANSI colour helpers. fg codes: 30-37 (dark), 90-97 (bright).
-// bg codes: 40-47 (dark), 100-107 (bright), -1 = terminal default.
-std::string fgCode(int fg) { return &quot;\x1b[&quot; + std::to_string(fg) + &quot;m&quot;; }
-std::string bgCode(int bg) { return &quot;\x1b[&quot; + std::to_string(bg) + &quot;m&quot;; }
-
-// ---------------------------------------------------------------------------
-// 2. INPUT
-// ---------------------------------------------------------------------------
-
-struct Input {
-    bool left = false, right = false, up = false, down = false;
-    bool kickflip = false, heelflip = false, shoveit = false;
-    bool melon = false, indy = false;
-    bool start = false, restart = false, pause = false, quit = false;
-};
-
-// ---------------------------------------------------------------------------
-// 3. WORLD DEFINITION
-//    The park is a 3600-unit-long side-view concrete / boardwalk strip.
-//    Ground height is a piecewise-linear profile (x, height in world units).
-//    1 world unit renders as 0.1 cell (SX = SY = 10), so a 90-unit ramp is
-//    9 rows tall and the board is about 5 cells long.
-// ---------------------------------------------------------------------------
-
-constexpr double kWorldW = 6400.0; // world width in world units (park authored to this)
-constexpr double kSX = 10.0;  // world units per screen cell, horizontally
-constexpr double kSY = 10.0;  // world units per screen cell, vertically
-
-const std::array&lt;std::pair&lt;double, double&gt;, 17&gt; kGroundProfile = {{
-    {0.0, 0.0},     {420.0, 0.0},    {560.0, 90.0},   // wedge ramp up
-    {760.0, 90.0},  {850.0, 0.0},    // flat, quarter-pipe down
-    {1500.0, 0.0},  {1640.0, 110.0}, // flatground, wedge up
-    {1850.0, 110.0}, {1950.0, 0.0},  // funbox top, quarter-pipe down
-    {2600.0, 0.0},  {2760.0, 90.0},  // flat, wedge up
-    {2920.0, 90.0}, {3010.0, 0.0},   // platform, quarter-pipe down
-    {3600.0, 0.0},
-}};
-
-double groundHeight(double x) {
-    if (x &lt;= kGroundProfile.front().first) return kGroundProfile.front().second;
-    for (std::size_t i = 1; i &lt; kGroundProfile.size(); ++i) {
-        if (x &lt;= kGroundProfile[i].first) {
-            const double x0 = kGroundProfile[i - 1].first, x1 = kGroundProfile[i].first;
-            const double h0 = kGroundProfile[i - 1].second, h1 = kGroundProfile[i].second;
-            return h0 + (h1 - h0) * ((x - x0) / (x1 - x0));
-        }
+  <script src="wasm/muse-glimmer-1.5.js"></script>
+  <script>
+    function setMode(m) {
+      const play = document.getElementById('playPane');
+      const code = document.getElementById('codePane');
+      document.getElementById('btnPlay').classList.toggle('active', m === 'play');
+      document.getElementById('btnCode').classList.toggle('active', m === 'code');
+      play.style.display = m === 'play' ? 'flex' : 'none';
+      code.classList.toggle('open', m === 'code');
+      if (m === 'play') document.getElementById('canvas').focus();
     }
-    return kGroundProfile.back().second;
-}
-double groundSlope(double x) {  // dh/dx of the segment under x
-    for (std::size_t i = 1; i &lt; kGroundProfile.size(); ++i) {
-        if (x &lt;= kGroundProfile[i].first) {
-            return (kGroundProfile[i].second - kGroundProfile[i - 1].second) /
-                   (kGroundProfile[i].first - kGroundProfile[i - 1].first);
-        }
+    window.addEventListener('click', () => {
+      const play = document.getElementById('playPane');
+      if (play && play.style.display !== 'none') document.getElementById('canvas').focus();
+    });
+    
+
+class AnsiTerminalCanvas {
+  constructor(canvas, cols = 110, rows = 34) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.cols = cols;
+    this.rows = rows;
+    this.cw = 10;
+    this.ch = 19;
+    canvas.width = cols * this.cw;
+    canvas.height = rows * this.ch;
+    this.cx = 0;
+    this.cy = 0;
+    this.fg = '#e2e8f0';
+    this.bg = '#0c1018';
+    this.bold = false;
+    this.state = 0; // 0=normal, 1=ESC, 2=CSI
+    this.csi = '';
+    this.utf8Buf = [];
+    this.utf8Need = 0;
+    this.dirty = true;
+    this.grid = Array.from({ length: rows }, () =>
+      Array.from({ length: cols }, () => ({ ch: ' ', fg: '#e2e8f0', bg: '#0c1018', bold: false }))
+    );
+    this.pal16 = [
+      '#111827','#ef4444','#22c55e','#eab308','#3b82f6','#d946ef','#06b6d4','#cbd5e1',
+      '#64748b','#f87171','#4ade80','#fde047','#60a5fa','#f0abfc','#22d3ee','#ffffff'
+    ];
+    this.pal256 = this._build256();
+    this._loop();
+  }
+  _build256() {
+    const p = [...this.pal16];
+    const steps = [0, 95, 135, 175, 215, 255];
+    for (let r = 0; r < 6; r++)
+      for (let g = 0; g < 6; g++)
+        for (let b = 0; b < 6; b++)
+          p.push(`rgb(${steps[r]},${steps[g]},${steps[b]})`);
+    for (let i = 0; i < 24; i++) {
+      const v = 8 + i * 10;
+      p.push(`rgb(${v},${v},${v})`);
     }
-    return 0.0;
-}
-const char *zoneName(double x) {
-    if (x &lt; 850.0) return &quot;Boardwalk&quot;;
-    if (x &lt; 1600.0) return &quot;Flatground&quot;;
-    if (x &lt; 2100.0) return &quot;Funbox&quot;;
-    if (x &lt; 3100.0) return &quot;Quarter Pipe&quot;;
-    return &quot;Sunset Pier&quot;;
-}
-
-// A grindable rail: a straight segment above the ground. Sloped rails
-// (e.g. the stair handrail) work the same way -- y is interpolated.
-struct Rail {
-    double x1, y1, x2, y2;
-    double yAt(double x) const {
-        if (x2 == x1) return y1;
-        return y1 + (y2 - y1) * ((x - x1) / (x2 - x1));
-    }
-    bool contains(double x) const { return x &gt;= std::min(x1, x2) &amp;&amp; x &lt;= std::max(x1, x2); }
-};
-const std::array&lt;Rail, 5&gt; kRails = {{
-    {950.0, 85.0, 1350.0, 85.0},    // long flat rail
-    {1680.0, 170.0, 1800.0, 170.0}, // funbox rail
-    {1900.0, 160.0, 1960.0, 60.0},  // stair handrail (sloped)
-    {2200.0, 85.0, 2550.0, 85.0},   // second flat rail
-    {2800.0, 165.0, 2880.0, 165.0}, // platform rail
-}};
-
-// Decorative props standing on the ground, drawn behind the player.
-struct Prop {
-    double x;
-    const char *kind;  // palm, bench, icecream, umbrella, flag, lamp, banner, trash, surfrack
-};
-const std::array&lt;Prop, 14&gt; kProps = {{
-    {120.0, &quot;palm&quot;}, {300.0, &quot;banner&quot;}, {380.0, &quot;bench&quot;}, {620.0, &quot;lamp&quot;},
-    {900.0, &quot;icecream&quot;}, {1100.0, &quot;umbrella&quot;}, {1420.0, &quot;trash&quot;},
-    {1730.0, &quot;flag&quot;}, {2300.0, &quot;palm&quot;}, {2480.0, &quot;bench&quot;},
-    {2650.0, &quot;surfrack&quot;}, {3100.0, &quot;icecream&quot;}, {3300.0, &quot;palm&quot;}, {3480.0, &quot;flag&quot;},
-}};
-
-// ---------------------------------------------------------------------------
-// 4. TRICKS &amp; SCORING
-//    Flips and spins are timed: start them in the air and complete the
-//    rotation before touchdown. Grabs are held: press to grab, press again
-//    to release -- landing while still grabbing bails. Completed tricks
-//    accumulate into a pending combo that is only banked on a clean landing.
-// ---------------------------------------------------------------------------
-
-struct TrickDef {
-    const char *name;
-    int points;
-    double duration;  // seconds; 0 for holds
-    bool isGrab;
-};
-const std::array&lt;TrickDef, 6&gt; kTricks = {{
-    {&quot;OLLIE&quot;, 10, 0.0, false},
-    {&quot;KICKFLIP&quot;, 50, 0.45, false},
-    {&quot;HEELFLIP&quot;, 60, 0.48, false},
-    {&quot;360 SHOVE-IT&quot;, 120, 0.70, false},
-    {&quot;MELON GRAB&quot;, 40, 0.0, true},
-    {&quot;INDY GRAB&quot;, 45, 0.0, true},
-}};
-constexpr int kOllie = 0, kKickflip = 1, kHeelflip = 2, kShoveIt = 3, kMelon = 4, kIndy = 5;
-
-// ---------------------------------------------------------------------------
-// 5. GAME STATE &amp; PHYSICS
-//    Movement: pushing accelerates, rolling friction slows you, gravity
-//    along a slope slides you back down ramps. Ollie = crouch, then pop.
-//    Tricks: timed flips/spins and held grabs (see section 4).
-//    Grinding: press DOWN while falling onto a rail to lock on; grind
-//    points tick up, ollie to exit, dropping off the end banks the combo.
-//    Scoring: pending combo banks on a clean landing, with a multiplier
-//    that grows with chain length. Bails lose the whole pending combo.
-// ---------------------------------------------------------------------------
-
-enum class GameState { kTitle, kPlaying, kPaused, kGameOver };
-enum class PlayerMode { kGround, kCrouch, kAir, kGrind, kBail };
-
-constexpr double kGravity = 1650.0;
-constexpr double kPushAccel = 420.0;
-constexpr double kMaxSpeed = 470.0;
-constexpr double kMaxBackSpeed = 200.0;
-constexpr double kJumpVel = 560.0;
-constexpr double kCrouchTime = 0.12;
-constexpr double kGrindSnap = 28.0;      // vertical tolerance for rail entry
-constexpr double kGrindMinSpeed = 130.0; // must be moving to get on a rail
-constexpr double kGrindTickTime = 0.10;  // seconds between grind score ticks
-constexpr int kGrindTickPoints = 15;
-constexpr int kMaxBails = 3;
-
-struct Particle {
-    double x, y, vx, vy, life, maxLife;
-    char ch;
-    int fg;
-};
-struct Popup {
-    double x, y, age, maxAge;
-    std::string text;
-    int fg;
-};
-
-struct NPC {
-    double x, dir, rangeMin, rangeMax, speed, phase, pauseTimer;
-    int fg;     // torso / cap colour
-    int type;   // 0 walker, 1 jogger, 2 tourist, 3 kid, 4 surfer
-    bool update(double dt) {
-        if (pauseTimer &gt; 0.0) { pauseTimer -= dt; return false; }
-        x += dir * speed * dt;
-        if (x &lt; rangeMin) { x = rangeMin; dir = 1.0; }
-        if (x &gt; rangeMax) { x = rangeMax; dir = -1.0; }
-        phase += dt * speed * 0.06;
-        return true;
-    }
-};
-
-struct Player {
-    double x = 160.0, y = 0.0, vx = 0.0, vy = 0.0;
-    PlayerMode mode = PlayerMode::kGround;
-    int facing = 1;
-    double crouchTimer = 0.0, pushPhase = 0.0, bumpCooldown = 0.0;
-    int activeTrick = -1;      // flip/spin currently in progress
-    double trickProgress = 0.0; // 0..1
-    int grab = -1;             // trick id of a held grab, or -1
-    int grindRail = -1;
-    double grindAccum = 0.0;
-    double bailTimer = 0.0;
-    std::string bailReason;
-};
-
-class Game {
-  public:
-    GameState state = GameState::kTitle;
-    long score = 0, best = 0;
-    int bails = 0;
-    double time = 0.0;
-    Player player;
-    std::vector&lt;NPC&gt; npcs;
-    std::vector&lt;Particle&gt; particles;
-    std::vector&lt;Popup&gt; popups;
-    std::vector&lt;int&gt; pending;      // completed trick ids awaiting banking
-    int pendingGrindPoints = 0;
-    std::string banner;
-    double bannerTimer = 0.0;
-    int bannerFg = 97;
-    double camX = 0.0, camY = -60.0; // camY = world y of the bottom screen row
-    double viewW = 1000.0, viewH = 350.0;
-    bool quitRequested = false;
-
-    Game() { spawnNpcs(); }
-
-    void spawnNpcs() {
-        npcs = {
-            {200.0, 1.0, 90.0, 380.0, 35.0, 0.0, 0.0, 93, 0},
-            {330.0, -1.0, 120.0, 390.0, 22.0, 1.3, 0.0, 95, 2},
-            {1000.0, 1.0, 880.0, 1480.0, 40.0, 2.1, 0.0, 94, 0},
-            {1250.0, -1.0, 880.0, 1480.0, 88.0, 0.4, 0.0, 91, 1},
-            {2300.0, 1.0, 2050.0, 2580.0, 52.0, 0.9, 0.0, 93, 3},
-            {2450.0, -1.0, 2050.0, 2580.0, 30.0, 1.7, 0.0, 96, 4},
-            {3150.0, 1.0, 3080.0, 3500.0, 36.0, 2.6, 0.0, 92, 0},
-            {3380.0, -1.0, 3080.0, 3500.0, 24.0, 0.2, 0.0, 93, 2},
-        };
-    }
-
-    void startRun() {
-        score = 0;
-        bails = 0;
-        pending.clear();
-        pendingGrindPoints = 0;
-        particles.clear();
-        popups.clear();
-        banner.clear();
-        bannerTimer = 0.0;
-        resetPlayer();
-        spawnNpcs();
-        state = GameState::kPlaying;
-        snapCamera();
-    }
-
-    void resetPlayer() {
-        player = Player();
-        player.x = 160.0;
-        player.y = groundHeight(player.x);
-        player.vx = 0.0;
-        player.vy = 0.0;
-        player.mode = PlayerMode::kGround;
-        snapCamera();
-    }
-
-    void snapCamera() {
-        camX = clampd(player.x - viewW * 0.5, 0.0, std::max(0.0, kWorldW - viewW));
-        camY = clampd(player.y - viewH * 0.55, -60.0, 120.0);
-    }
-
-    int comboCount() const {
-        return static_cast&lt;int&gt;(pending.size()) + (pendingGrindPoints &gt; 0 ? 1 : 0);
-    }
-    double comboMultiplier() const {
-        const int n = comboCount();
-        if (n &lt;= 1) return 1.0;
-        return 1.0 + 0.15 * std::min(n - 1, 8);
-    }
-    int pendingPoints() const {
-        int sum = pendingGrindPoints;
-        for (int id : pending) sum += kTricks[static_cast&lt;std::size_t&gt;(id)].points;
-        return sum;
-    }
-    std::string pendingNames() const {
-        std::string out;
-        for (std::size_t i = 0; i &lt; pending.size(); ++i) {
-            if (i &gt; 0) out += &quot; + &quot;;
-            out += kTricks[static_cast&lt;std::size_t&gt;(pending[i])].name;
-        }
-        if (pendingGrindPoints &gt; 0) {
-            if (!out.empty()) out += &quot; + &quot;;
-            out += &quot;GRIND&quot;;
-        }
-        return out;
-    }
-
-    void setBanner(const std::string &amp;text, int fg, double duration) {
-        banner = text;
-        bannerFg = fg;
-        bannerTimer = duration;
-    }
-    void addPopup(double x, double y, const std::string &amp;text, int fg) {
-        popups.push_back(Popup{x, y, 0.0, 1.4, text, fg});
-    }
-
-    // Bank the pending combo into the score (called on a clean landing).
-    void bankCombo() {
-        const int raw = pendingPoints();
-        if (raw &lt;= 0 &amp;&amp; pending.empty()) return;
-        const double mult = comboMultiplier();
-        const long banked = static_cast&lt;long&gt;(std::lround(raw * mult));
-        score += banked;
-        best = std::max(best, score);
-        setBanner(&quot;+&quot; + std::to_string(banked) + &quot;  &quot; + pendingNames() +
-                      &quot;  x&quot; + twoDecimals(mult) + &quot;  CLEAN!&quot;,
-                  93, 1.8);
-        addPopup(player.x, player.y + 70.0, &quot;+&quot; + std::to_string(banked), 93);
-        pending.clear();
-        pendingGrindPoints = 0;
-    }
-
-    void bail(const std::string &amp;reason) {
-        if (player.mode == PlayerMode::kBail) return;
-        player.mode = PlayerMode::kBail;
-        player.bailTimer = 1.3;
-        player.bailReason = reason;
-        player.vy = -150.0;
-        player.vx *= 0.35;
-        player.activeTrick = -1;
-        player.grab = -1;
-        player.grindRail = -1;
-        pending.clear();
-        pendingGrindPoints = 0;
-        ++bails;
-        setBanner(&quot;BAILED! &quot; + reason + &quot;  (combo lost)&quot;, 91, 1.8);
-        addPopup(player.x, player.y + 70.0, &quot;BAIL!&quot;, 91);
-        for (int i = 0; i &lt; 10; ++i) {
-            particles.push_back(Particle{player.x, player.y + 30.0, 60.0 * (i - 5), 120.0 + 20.0 * i,
-                                         0.7, 0.7, &#x27;*&#x27;, 93});
-        }
-    }
-
-    void update(double dt, const Input &amp;cur) {
-        // Edge detection: pressed = held this step but not last step.
-        const bool upP = cur.up &amp;&amp; !prev_.up;
-        const bool downP = cur.down &amp;&amp; !prev_.down;
-        const bool startP = cur.start &amp;&amp; !prev_.start;
-        const bool restartP = cur.restart &amp;&amp; !prev_.restart;
-        const bool pauseP = cur.pause &amp;&amp; !prev_.pause;
-
-        if (cur.quit) quitRequested = true;
-
-        if (state == GameState::kTitle) {
-            if (startP || restartP) startRun();
-            prev_ = cur;
-            return;
-        }
-        if (state == GameState::kGameOver) {
-            if (startP || restartP) startRun();
-            prev_ = cur;
-            return;
-        }
-        if (state == GameState::kPaused) {
-            if (pauseP) state = GameState::kPlaying;
-            if (restartP) startRun();
-            prev_ = cur;
-            return;
-        }
-
-        // PLAYING
-        time += dt;
-        updateFx(dt);
-        updateNpcs(dt);
-
-        if (player.mode == PlayerMode::kBail) {
-            updateBail(dt);
-            updateCamera(dt);
-            prev_ = cur;
-            return;
-        }
-
-        // --- Movement (ground) ---
-        if (player.mode == PlayerMode::kGround || player.mode == PlayerMode::kCrouch) {
-            if (player.mode == PlayerMode::kCrouch) {
-                player.crouchTimer -= dt;
-                if (player.crouchTimer &lt;= 0.0) {
-                    player.mode = PlayerMode::kAir;
-                    player.vy = kJumpVel;
-                    pending.push_back(kOllie);
-                    spawnDust();
-                }
-            }
-            if (cur.left || cur.right) {
-                const double dir = cur.left ? -1.0 : 1.0;
-                player.vx += dir * kPushAccel * dt;
-                player.facing = static_cast&lt;int&gt;(dir);
-                player.pushPhase += dt * (4.0 + std::fabs(player.vx) * 0.012);
-                if (std::fabs(player.vx) &gt; 160.0 &amp;&amp; rng_() % 5 == 0) spawnDust();
-            } else {
-                // Rolling friction when not pushing.
-                player.vx -= player.vx * 1.1 * dt;
-                if (std::fabs(player.vx) &lt; 2.0) player.vx = 0.0;
-            }
-            // Gravity along the slope: ramps slide you back if you&#x27;re slow.
-            player.vx -= 520.0 * groundSlope(player.x) * dt;
-            player.vx = clampd(player.vx, -kMaxBackSpeed, kMaxSpeed);
-            player.x = clampd(player.x + player.vx * dt, 20.0, kWorldW - 20.0);
-            const double gh = groundHeight(player.x);
-            if (gh &lt; player.y - 6.0) {
-                // Rolled off an edge: become airborne with current momentum.
-                player.mode = PlayerMode::kAir;
-                player.vy = -50.0;
-            } else {
-                player.y = gh;
-                if (upP &amp;&amp; player.mode == PlayerMode::kGround) {
-                    player.mode = PlayerMode::kCrouch;
-                    player.crouchTimer = kCrouchTime;
-                }
-            }
-        }
-
-        // --- Movement (air): gravity, tricks, grind entry, landing ---
-        if (player.mode == PlayerMode::kAir) {
-            updateAirTricks(dt, cur, upP, downP);
-            player.vy -= kGravity * dt;
-            player.vx -= player.vx * 0.12 * dt; // light air drag
-            player.x = clampd(player.x + player.vx * dt, 20.0, kWorldW - 20.0);
-            player.y += player.vy * dt;
-            if (player.vx &lt; -20.0) player.facing = -1;
-            if (player.vx &gt; 20.0) player.facing = 1;
-
-            // Grind entry: falling, fast enough, DOWN pressed over a rail.
-            if (downP &amp;&amp; player.vy &lt; 200.0 &amp;&amp; std::fabs(player.vx) &gt; kGrindMinSpeed) {
-                for (std::size_t i = 0; i &lt; kRails.size(); ++i) {
-                    if (kRails[i].contains(player.x) &amp;&amp;
-                        std::fabs(player.y - kRails[i].yAt(player.x)) &lt;= kGrindSnap) {
-                        player.mode = PlayerMode::kGrind;
-                        player.grindRail = static_cast&lt;int&gt;(i);
-                        player.y = kRails[i].yAt(player.x);
-                        player.vy = 0.0;
-                        player.grindAccum = 0.0;
-                        setBanner(&quot;GRINDING!  Ollie (UP) to exit&quot;, 93, 1.2);
-                        addPopup(player.x, player.y + 50.0, &quot;GRIND!&quot;, 93);
-                        break;
-                    }
-                }
-            }
-            const double gh = groundHeight(player.x);
-            if (player.vy &lt;= 0.0 &amp;&amp; player.y &lt;= gh) {
-                landOnGround(gh);
-            }
-        }
-
-        // --- Movement (grind): locked to the rail, friction is low ---
-        if (player.mode == PlayerMode::kGrind &amp;&amp; player.grindRail &gt;= 0) {
-            const Rail &amp;rail = kRails[static_cast&lt;std::size_t&gt;(player.grindRail)];
-            if (upP) { // ollie off the grind -- combo carries into the air
-                player.mode = PlayerMode::kAir;
-                player.vy = kJumpVel;
-                player.grindRail = -1;
-                pending.push_back(kOllie);
-            } else {
-                player.x += player.vx * dt;
-                player.vx -= player.vx * 0.35 * dt;
-                player.y = rail.yAt(player.x);
-                if (player.vx &lt; -20.0) player.facing = -1;
-                if (player.vx &gt; 20.0) player.facing = 1;
-                player.grindAccum += dt;
-                while (player.grindAccum &gt;= kGrindTickTime) {
-                    player.grindAccum -= kGrindTickTime;
-                    pendingGrindPoints += kGrindTickPoints;
-                }
-                if (rng_() % 2 == 0) {
-                    particles.push_back(Particle{player.x, player.y - 5.0, -40.0 * signd(player.vx),
-                                                 -60.0 - 30.0 * (rng_() % 3), 0.35, 0.35, &#x27;*&#x27;, 93});
-                }
-                if (!rail.contains(player.x) || std::fabs(player.vx) &lt; 40.0) {
-                    // Ran off the end (or stalled): drop to the ground below.
-                    player.mode = PlayerMode::kAir;
-                    player.grindRail = -1;
-                    player.vy = -80.0;
-                    if (player.x &lt; rail.x1 || player.x &gt; rail.x2) {
-                        player.x = clampd(player.x, std::min(rail.x1, rail.x2),
-                                          std::max(rail.x1, rail.x2));
-                        player.y = rail.yAt(player.x);
-                    }
-                }
-            }
-        }
-
-        if (player.bumpCooldown &gt; 0.0) player.bumpCooldown -= dt;
-        checkNpcCollisions();
-        updateCamera(dt);
-        prev_ = cur;
-    }
-
-    void updateAirTricks(double dt, const Input &amp;cur, bool upP, bool downP) {
-        (void)upP; (void)downP;
-        // Held grabs: press to grab, press the same key again to release.
-        if (cur.melon &amp;&amp; !prev_.melon) {
-            if (player.grab == kMelon) {
-                player.grab = -1;
-                pending.push_back(kMelon);
-            } else {
-                player.grab = kMelon;
-                setBanner(&quot;MELON GRAB -- release before landing!&quot;, 96, 0.8);
-            }
-            return;
-        }
-        if (cur.indy &amp;&amp; !prev_.indy) {
-            if (player.grab == kIndy) {
-                player.grab = -1;
-                pending.push_back(kIndy);
-            } else {
-                player.grab = kIndy;
-                setBanner(&quot;INDY GRAB -- release before landing!&quot;, 96, 0.8);
-            }
-            return;
-        }
-        // Timed flips / spins. One at a time, and not while grabbing.
-        if (player.activeTrick &gt;= 0) {
-            const TrickDef &amp;def = kTricks[static_cast&lt;std::size_t&gt;(player.activeTrick)];
-            player.trickProgress += dt / def.duration;
-            if (player.trickProgress &gt;= 1.0) {
-                pending.push_back(player.activeTrick);
-                addPopup(player.x, player.y + 55.0, std::string(def.name) + &quot;!&quot;, 93);
-                player.activeTrick = -1;
-                player.trickProgress = 0.0;
-            }
-            return;
-        }
-        if (player.grab &gt;= 0) return;
-        auto startTrick = [&amp;](int id) {
-            player.activeTrick = id;
-            player.trickProgress = 0.0;
-        };
-        if (cur.kickflip &amp;&amp; !prev_.kickflip) startTrick(kKickflip);
-        else if (cur.heelflip &amp;&amp; !prev_.heelflip) startTrick(kHeelflip);
-        else if (cur.shoveit &amp;&amp; !prev_.shoveit) startTrick(kShoveIt);
-    }
-
-    // Clean vs. bad landing decides whether the combo banks or bails.
-    void landOnGround(double gh) {
-        player.y = gh;
-        player.vy = 0.0;
-        if (player.activeTrick &gt;= 0) {
-            bail(std::string(&quot;incomplete &quot;) +
-                 kTricks[static_cast&lt;std::size_t&gt;(player.activeTrick)].name + &quot;!&quot;);
-            return;
-        }
-        if (player.grab &gt;= 0) {
-            bail(std::string(&quot;landed in &quot;) + kTricks[static_cast&lt;std::size_t&gt;(player.grab)].name + &quot;!&quot;);
-            return;
-        }
-        player.mode = PlayerMode::kGround;
-        player.activeTrick = -1;
-        player.grab = -1;
-        bankCombo();
-        spawnDust();
-    }
-
-    void updateBail(double dt) {
-        player.bailTimer -= dt;
-        player.vy -= kGravity * dt;
-        player.vx -= player.vx * 2.0 * dt;
-        player.x = clampd(player.x + player.vx * dt, 20.0, kWorldW - 20.0);
-        const double gh = groundHeight(player.x);
-        if (player.y &gt; gh) player.y = std::max(gh, player.y + player.vy * dt);
-        if (player.bailTimer &lt;= 0.0) {
-            if (bails &gt;= kMaxBails) {
-                best = std::max(best, score);
-                state = GameState::kGameOver;
-            } else {
-                resetPlayer();
-            }
-        }
-    }
-
-    void updateNpcs(double dt) {
-        for (NPC &amp;npc : npcs) npc.update(dt);
-    }
-
-    void checkNpcCollisions() {
-        if (player.mode == PlayerMode::kBail || player.bumpCooldown &gt; 0.0) return;
-        for (NPC &amp;npc : npcs) {
-            const double npcY = groundHeight(npc.x);
-            if (std::fabs(player.x - npc.x) &lt; 28.0 &amp;&amp; std::fabs(player.y - npcY) &lt; 42.0) {
-                if (std::fabs(player.vx) &gt; 180.0) {
-                    bail(&quot;clipped a tourist!&quot;);
-                } else {
-                    player.vx = -player.vx * 0.3;
-                    npc.pauseTimer = 1.0;
-                    player.bumpCooldown = 0.6;
-                    setBanner(&quot;Bump! Easy, skater...&quot;, 97, 1.0);
-                }
-                return;
-            }
-        }
-    }
-
-    void updateFx(double dt) {
-        if (bannerTimer &gt; 0.0) {
-            bannerTimer -= dt;
-            if (bannerTimer &lt;= 0.0) banner.clear();
-        }
-        for (auto &amp;p : particles) {
-            p.life -= dt;
-            p.vy -= 300.0 * dt;
-            p.x += p.vx * dt;
-            p.y += p.vy * dt;
-        }
-        particles.erase(std::remove_if(particles.begin(), particles.end(),
-                                       [](const Particle &amp;p) { return p.life &lt;= 0.0; }),
-                        particles.end());
-        for (auto &amp;p : popups) {
-            p.age += dt;
-            p.y += 25.0 * dt;
-        }
-        popups.erase(std::remove_if(popups.begin(), popups.end(),
-                                    [](const Popup &amp;p) { return p.age &gt;= p.maxAge; }),
-                     popups.end());
-    }
-
-    void updateCamera(double dt) {
-        const double targetX = clampd(player.x - viewW * 0.5 + player.vx * 0.35,
-                                      0.0, std::max(0.0, kWorldW - viewW));
-        const double targetY = clampd(player.y - viewH * 0.55, -60.0, 120.0);
-        camX = lerp(camX, targetX, std::min(1.0, dt * 5.0));
-        camY = lerp(camY, targetY, std::min(1.0, dt * 4.0));
-    }
-
-    void spawnDust() {
-        for (int i = 0; i &lt; 4; ++i) {
-            particles.push_back(Particle{player.x, player.y + 2.0, 30.0 * (i - 2), 20.0,
-                                         0.4, 0.4, &#x27;.&#x27;, 90});
-        }
-    }
-
-  private:
-    Input prev_{};
-    std::mt19937 rng_{1997};
-};
-
-// ---------------------------------------------------------------------------
-// 6. RENDERING
-//    The world is drawn into a character/cell buffer (char + fg + bg), then
-//    flushed as one ANSI string. Background layers (sunset sky, sun, clouds,
-//    ocean, Ferris wheel) use parallax; ground, rails, props, NPCs and the
-//    player are drawn in world coordinates on top. A follow camera keeps
-//    the player in view with velocity lookahead.
-// ---------------------------------------------------------------------------
-
-struct Cell {
-    char ch = &#x27; &#x27;;
-    int fg = 37;
-    int bg = -1;
-    bool bold = false;
-};
-using Buffer = std::vector&lt;std::vector&lt;Cell&gt;&gt;;
-
-void plot(Buffer &amp;buf, int sx, int sy, char ch, int fg, int bg = -1, bool bold = false) {
-    if (sy &lt; 0 || sy &gt;= static_cast&lt;int&gt;(buf.size())) return;
-    if (sx &lt; 0 || sx &gt;= static_cast&lt;int&gt;(buf[sy].size())) return;
-    buf[sy][sx] = Cell{ch, fg, bg, bold};
-}
-void drawText(Buffer &amp;buf, int sx, int sy, const std::string &amp;text, int fg,
-              int bg = -1, bool bold = false) {
-    for (std::size_t i = 0; i &lt; text.size(); ++i)
-        plot(buf, sx + static_cast&lt;int&gt;(i), sy, text[i], fg, bg, bold);
-}
-void drawLineScreen(Buffer &amp;buf, int x0, int y0, int x1, int y1, char ch, int fg) {
-    const int steps = std::max(std::abs(x1 - x0), std::abs(y1 - y0));
-    for (int i = 0; i &lt;= steps; ++i) {
-        const double t = steps == 0 ? 0.0 : static_cast&lt;double&gt;(i) / steps;
-        plot(buf, x0 + static_cast&lt;int&gt;(std::lround(lerp(x0, x1, t))),
-             y0 + static_cast&lt;int&gt;(std::lround(lerp(y0, y1, t))), ch, fg);
-    }
-}
-
-struct Renderer {
-    int W, H, rows;  // rows = world area height (H - 5 reserved for HUD)
-    const Game &amp;g;
-
-    Renderer(const Game &amp;game, int w, int h) : W(w), H(h), rows(h - 5), g(game) {}
-
-    int screenX(double wx) const { return static_cast&lt;int&gt;((wx - g.camX) / kSX); }
-    int screenY(double wy) const {
-        return (rows - 1) - static_cast&lt;int&gt;(std::lround((wy - g.camY) / kSY));
-    }
-};
-
-void drawFerrisWheel(Renderer &amp;r, Buffer &amp;buf);
-void drawBackground(Renderer &amp;r, Buffer &amp;buf) {
-    // Sunset sky gradient (background bands by row fraction).
-    for (int row = 0; row &lt; r.rows; ++row) {
-        const double f = r.rows &gt; 1 ? static_cast&lt;double&gt;(row) / (r.rows - 1) : 0.0;
-        const int bg = f &lt; 0.45 ? 44 : (f &lt; 0.65 ? 45 : (f &lt; 0.82 ? 43 : 41));
-        for (int col = 0; col &lt; r.W; ++col) buf[row][col].bg = bg;
-    }
-    // Sun, fixed-ish on screen (slow parallax).
-    const int sunX = r.W - 22 - static_cast&lt;int&gt;(r.g.camX * 0.02);
-    const int sunY = 5;
-    for (int dy = -3; dy &lt;= 3; ++dy)
-        for (int dx = -3; dx &lt;= 3; ++dx)
-            if (dx * dx + dy * dy &lt;= 9) plot(buf, sunX + dx, sunY + dy, &#x27; &#x27;, 93, 43, true);
-    plot(buf, sunX, sunY, &#x27;*&#x27;, 93, 43, true);
-    // Drifting clouds (parallax 0.3).
-    const int cloudY[4] = {2, 4, 3, 6};
-    for (int i = 0; i &lt; 4; ++i) {
-        const double span = static_cast&lt;double&gt;(r.W) + 24.0;
-        const double cx = std::fmod(200.0 * i + r.g.time * 14.0 - r.g.camX * 0.3, span);
-        const int sx = static_cast&lt;int&gt;(cx) - 12;
-        drawText(buf, sx, cloudY[i], &quot;  ___   &quot;, 37, 47);
-        drawText(buf, sx, cloudY[i] + 1, &quot; (___)  &quot;, 37, 47);
-    }
-    // Ocean band behind the ground, animated foam.
-    const int horizon = r.screenY(5.0);
-    for (int row = horizon - 1; row &lt;= horizon + 2 &amp;&amp; row &lt; r.rows; ++row) {
-        if (row &lt; 0) continue;
-        for (int col = 0; col &lt; r.W; ++col) {
-            const bool wave = ((col + static_cast&lt;int&gt;(r.g.time * 4.0) + row * 2) % 3 == 0);
-            buf[row][col].bg = 44;
-            buf[row][col].ch = wave ? &#x27;~&#x27; : &#x27; &#x27;;
-            buf[row][col].fg = 96;
-        }
-    }
-    // Distant Ferris wheel (rotating spokes = environmental motion).
-    drawFerrisWheel(r, buf);
-}
-
-void drawFerrisWheel(Renderer &amp;r, Buffer &amp;buf) {
-    const double cx = 3260.0, cy = 170.0, rad = 85.0;
-    const int csx = r.screenX(cx), csy = r.screenY(cy);
-    const int radCells = static_cast&lt;int&gt;(rad / kSY);
-    for (int deg = 0; deg &lt; 360; deg += 6) {
-        const double a = deg * kPi / 180.0;
-        plot(buf, csx + static_cast&lt;int&gt;(std::lround(std::cos(a) * radCells)),
-             csy + static_cast&lt;int&gt;(std::lround(std::sin(a) * radCells)), &#x27;*&#x27;, 93);
-    }
-    for (int k = 0; k &lt; 8; ++k) {
-        const double a = r.g.time * 0.35 + k * kPi / 4.0;
-        drawLineScreen(buf, csx, csy,
-                       csx + static_cast&lt;int&gt;(std::lround(std::cos(a) * radCells)),
-                       csy + static_cast&lt;int&gt;(std::lround(std::sin(a) * radCells)), &#x27;.&#x27;, 95);
-    }
-    plot(buf, csx, csy, &#x27;O&#x27;, 93, -1, true);
-    const int groundRow = r.screenY(groundHeight(cx));
-    drawLineScreen(buf, csx - 4, csy, csx, groundRow, &#x27;|&#x27;, 90);
-    drawLineScreen(buf, csx + 4, csy, csx, groundRow, &#x27;|&#x27;, 90);
-}
-
-void drawGround(Renderer &amp;r, Buffer &amp;buf) {
-    for (int sx = 0; sx &lt; r.W; ++sx) {
-        const double wx = r.g.camX + sx * kSX + kSX * 0.5;
-        const int grow = r.screenY(groundHeight(wx));
-        const bool wood = wx &lt; 850.0 || wx &gt; 3350.0;
-        const int bg = wood ? 41 : 100;
-        for (int row = grow; row &lt; r.rows; ++row) {
-            Cell &amp;c = buf[row][sx];
-            c.bg = bg;
-            c.fg = 37;
-            c.ch = &#x27; &#x27;;
-            if (row == grow) {
-                c.ch = &#x27;-&#x27;;
-                c.fg = 97;
-                c.bold = true;
-            } else if (wood &amp;&amp; sx % 4 == 0) {
-                c.ch = &#x27;|&#x27;;
-            } else if (!wood &amp;&amp; ((sx * 3 + row * 7) % 17 == 0)) {
-                c.ch = &#x27;.&#x27;;
-                c.fg = 90;
-            }
-        }
-    }
-}
-
-void drawRails(Renderer &amp;r, Buffer &amp;buf) {
-    for (const Rail &amp;rail : kRails) {
-        const int steps = static_cast&lt;int&gt;(std::hypot(rail.x2 - rail.x1, rail.y2 - rail.y1) / 5.0);
-        for (int i = 0; i &lt; steps; i += 14) {  // support posts
-            const double t = static_cast&lt;double&gt;(i) / std::max(1, steps);
-            const double px = lerp(rail.x1, rail.x2, t);
-            const int psx = r.screenX(px);
-            const int top = r.screenY(rail.yAt(px));
-            for (int row = top + 1; row &lt;= top + 3; ++row) plot(buf, psx, row, &#x27;|&#x27;, 90);
-        }
-        const char ch = std::fabs(rail.y2 - rail.y1) &lt; 8.0 ? &#x27;=&#x27;
-                        : (rail.y2 &gt; rail.y1 ? &#x27;/&#x27; : &#x27;\\&#x27;);
-        const int x0 = r.screenX(rail.x1), y0 = r.screenY(rail.y1);
-        const int x1 = r.screenX(rail.x2), y1 = r.screenY(rail.y2);
-        drawLineScreen(buf, x0, y0, x1, y1, ch, 93);
-    }
-}
-
-void drawProps(Renderer &amp;r, Buffer &amp;buf) {
-    for (const Prop &amp;prop : kProps) {
-        const int sx = r.screenX(prop.x);
-        const int grow = r.screenY(groundHeight(prop.x));
-        if (sx &lt; -12 || sx &gt;= r.W + 12) continue;
-        const std::string &amp;kind = prop.kind;
-        if (kind == &quot;palm&quot;) {
-            const int sway = static_cast&lt;int&gt;(std::sin(r.g.time * 1.2 + prop.x * 0.01));
-            for (int i = 1; i &lt;= 5; ++i)
-                plot(buf, sx + (i &gt;= 4 ? sway : 0), grow - i, &#x27;|&#x27;, 95);
-            drawText(buf, sx - 3 + sway, grow - 6, &quot;&lt;*^^^*&gt;&quot;, 42, -1, true);
-        } else if (kind == &quot;bench&quot;) {
-            drawText(buf, sx - 2, grow - 2, &quot;__|__&quot;, 37, -1, true);
-            drawText(buf, sx - 2, grow - 1, &quot;|___|&quot;, 37);
-        } else if (kind == &quot;icecream&quot;) {
-            drawText(buf, sx - 3, grow - 5, &quot;  _____  &quot;, 37, 96);
-            drawText(buf, sx - 3, grow - 4, &quot; |     | &quot;, 37, 47);
-            drawText(buf, sx - 3, grow - 3, &quot; | ICE | &quot;, 93, 47, true);
-            drawText(buf, sx - 3, grow - 2, &quot; |     | &quot;, 37, 47);
-            drawText(buf, sx - 3, grow - 1, &quot; |_____| &quot;, 37, 47);
-        } else if (kind == &quot;umbrella&quot;) {
-            plot(buf, sx, grow - 1, &#x27;|&#x27;, 90);
-            plot(buf, sx, grow - 2, &#x27;|&#x27;, 90);
-            drawText(buf, sx - 2, grow - 4, &quot;/\\/\\/&quot;, 91, -1, true);
-        } else if (kind == &quot;flag&quot;) {
-            for (int i = 1; i &lt;= 4; ++i) plot(buf, sx, grow - i, &#x27;|&#x27;, 90);
-            const int wave = static_cast&lt;int&gt;(std::sin(r.g.time * 3.0 + prop.x)) &gt; 0 ? 0 : 1;
-            drawText(buf, sx + 1, grow - 4 + wave, &quot;==&gt;&quot;, 91, -1, true);
-        } else if (kind == &quot;lamp&quot;) {
-            for (int i = 1; i &lt;= 5; ++i) plot(buf, sx, grow - i, &#x27;|&#x27;, 90);
-            plot(buf, sx, grow - 6, &#x27;*&#x27;, 93, -1, true);
-        } else if (kind == &quot;trash&quot;) {
-            drawText(buf, sx - 1, grow - 1, &quot;[]&quot;, 90);
-        } else if (kind == &quot;surfrack&quot;) {
-            drawText(buf, sx - 1, grow - 3, &quot;| |&quot;, 37);
-            drawText(buf, sx - 1, grow - 2, &quot;| |&quot;, 37);
-            drawText(buf, sx - 1, grow - 1, &quot;|_|&quot;, 37);
-            plot(buf, sx - 3, grow - 4, &#x27;|&#x27;, 96);
-            plot(buf, sx - 3, grow - 3, &#x27;|&#x27;, 96);
-            plot(buf, sx - 3, grow - 2, &#x27;|&#x27;, 96);
-            plot(buf, sx - 3, grow - 1, &#x27;|&#x27;, 96);
-        } else if (kind == &quot;banner&quot;) {
-            drawText(buf, sx - 9, r.screenY(130.0), &quot; GOLDEN STATE * 1997 * &quot;, 93, 41, true);
-        }
-    }
-}
-
-void drawNpcs(Renderer &amp;r, Buffer &amp;buf) {
-    for (const NPC &amp;npc : r.g.npcs) {
-        const int sx = r.screenX(npc.x);
-        const int grow = r.screenY(groundHeight(npc.x));
-        if (sx &lt; -3 || sx &gt;= r.W + 3) continue;
-        const int f = npc.dir &gt; 0 ? 1 : -1;
-        const bool step = static_cast&lt;int&gt;(npc.phase * 6.0) % 2 == 0;
-        const int headRow = npc.type == 3 ? grow - 3 : grow - 3;
-        const int torsoRow = npc.type == 3 ? grow - 2 : grow - 2;
-        plot(buf, sx, headRow, &#x27;O&#x27;, 93);                    // head
-        plot(buf, sx, headRow - 1, &#x27;^&#x27;, npc.fg, -1, true);  // cap
-        plot(buf, sx, torsoRow, &#x27;|&#x27;, npc.fg);               // torso
-        if (step) {
-            plot(buf, sx - 1, grow - 1, &#x27;/&#x27;, 37);
-            plot(buf, sx + 1, grow - 1, &#x27;\\&#x27;, 37);
-        } else {
-            plot(buf, sx - 1, grow - 1, &#x27;\\&#x27;, 37);
-            plot(buf, sx + 1, grow - 1, &#x27;/&#x27;, 37);
-        }
-        if (npc.type == 4) { // surfer carries a board
-            for (int i = 1; i &lt;= 4; ++i) plot(buf, sx + f * 2, grow - i, &#x27;|&#x27;, 96);
-        }
-        if (npc.type == 2) plot(buf, sx + f, headRow, &#x27;*&#x27;, 97); // camera flash
-    }
-}
-
-void drawBoard(Renderer &amp;r, Buffer &amp;buf, int cx, int cy, double angle, int fg) {
-    (void)r;
-    const double dx = std::cos(angle), dy = -std::sin(angle); // screen y flips
-    for (int t = -2; t &lt;= 2; ++t) {
-        const int px = cx + static_cast&lt;int&gt;(std::lround(dx * t));
-        const int py = cy + static_cast&lt;int&gt;(std::lround(dy * t));
-        char ch = &#x27;-&#x27;;
-        if (std::fabs(dy) &gt; std::fabs(dx)) ch = &#x27;|&#x27;;
-        else if (dy &lt; 0.0) ch = &#x27;/&#x27;;
-        else if (dy &gt; 0.0) ch = &#x27;\\&#x27;;
-        plot(buf, px, py, ch, fg, -1, true);
-    }
-    if (std::fabs(dy) &lt; 0.35) {
-        plot(buf, cx - 2, cy + 1, &#x27;.&#x27;, 37);
-        plot(buf, cx + 2, cy + 1, &#x27;.&#x27;, 37);
-    }
-}
-
-void drawPlayer(Renderer &amp;r, Buffer &amp;buf) {
-    const Player &amp;p = r.g.player;
-    const int sx = r.screenX(p.x);
-    const int sy = r.screenY(p.y);
-    if (sx &lt; -8 || sx &gt;= r.W + 8) return;
-    const int f = p.facing;
-
-    if (p.mode == PlayerMode::kBail) {
-        // Fallen skater: body on the ground, board slid away.
-        const int boardOff = static_cast&lt;int&gt;(std::lround((1.3 - p.bailTimer) * 8.0));
-        drawBoard(r, buf, sx + boardOff, sy + 1, 0.4, 91);
-        drawText(buf, sx - 2, sy, &quot;O|\\&quot;, 96, -1, true);
-        return;
-    }
-
-    // Board angle: slope when grinding, rotation when flipping/spinning.
-    double angle = 0.0;
-    if (p.mode == PlayerMode::kGrind &amp;&amp; p.grindRail &gt;= 0) {
-        const Rail &amp;rail = kRails[static_cast&lt;std::size_t&gt;(p.grindRail)];
-        angle = std::atan2(rail.y2 - rail.y1, rail.x2 - rail.x1);
-        if (p.vx &lt; 0) angle = -angle;
-    } else if (p.mode == PlayerMode::kAir &amp;&amp; p.activeTrick &gt;= 0) {
-        angle = p.trickProgress * 2.0 * kPi;
-    } else if (p.mode == PlayerMode::kGround || p.mode == PlayerMode::kCrouch) {
-        angle = std::atan(groundSlope(p.x));
-    }
-    drawBoard(r, buf, sx, sy, angle, 91);
-
-    const bool crouched = p.mode == PlayerMode::kCrouch || p.mode == PlayerMode::kGrind;
-    const int legRow = sy - 1;
-    const int torsoRow = crouched ? sy - 2 : sy - 2;
-    const int headRow = crouched ? sy - 3 : sy - 4;
-    if (crouched) {
-        plot(buf, sx, legRow, &#x27;v&#x27;, 34, -1, true);   // bent knees
-    } else {
-        plot(buf, sx + f, legRow, &#x27;/&#x27;, 34, -1, true);
-        plot(buf, sx - f, legRow, &#x27;\\&#x27;, 34, -1, true);
-    }
-    plot(buf, sx, torsoRow, &#x27;|&#x27;, 96, -1, true);     // teal tank top
-    if (p.mode == PlayerMode::kAir &amp;&amp; p.grab &gt;= 0) {
-        plot(buf, sx + f, legRow, &#x27;*&#x27;, 93, -1, true); // hand down to the board
-        plot(buf, sx - f, torsoRow, &#x27;\\&#x27;, 96);
-    } else if (p.mode == PlayerMode::kAir) {
-        plot(buf, sx + f, headRow, &#x27;*&#x27;, 96, -1, true); // arms up
-        plot(buf, sx - f, headRow, &#x27;*&#x27;, 96, -1, true);
-    } else {
-        plot(buf, sx + f, torsoRow, &#x27;/&#x27;, 96);
-        plot(buf, sx - f, torsoRow, &#x27;\\&#x27;, 96);
-    }
-    plot(buf, sx, headRow, &#x27;O&#x27;, 93, -1, true);      // head
-    plot(buf, sx, headRow - 1, &#x27;^&#x27;, 95, -1, true);  // backwards cap
-
-    // Swirl marker while spinning a 360 shove-it.
-    if (p.mode == PlayerMode::kAir &amp;&amp; p.activeTrick == kShoveIt) {
-        const double a = p.trickProgress * 2.0 * kPi;
-        plot(buf, sx + static_cast&lt;int&gt;(std::lround(std::cos(a) * 3.0)),
-             headRow - 1 + static_cast&lt;int&gt;(std::lround(std::sin(a) * 2.0)), &#x27;*&#x27;, 93);
-    }
-}
-
-void drawFx(Renderer &amp;r, Buffer &amp;buf) {
-    for (const Particle &amp;p : r.g.particles) plot(buf, r.screenX(p.x), r.screenY(p.y), p.ch, p.fg);
-    for (const Popup &amp;p : r.g.popups) {
-        const int alpha = p.age &lt; p.maxAge - 0.3 ? 97 : 90;
-        (void)alpha;
-        drawText(buf, r.screenX(p.x) - 3, r.screenY(p.y), p.text, p.fg, -1, true);
-    }
-}
-
-// --- HUD -------------------------------------------------------------------
-
-std::string hudLine(const Game &amp;g, int which, int W) {
-    std::string s;
-    if (which == 0) {
-        s = &quot; GOLDEN STATE SKATEPARK &#x27;97 &quot;;
-        s += &quot; | SCORE &quot; + sixDigits(g.score);
-        s += &quot; | BEST &quot; + sixDigits(g.best);
-        s += &quot; | BAILS &quot; + std::to_string(g.bails) + &quot;/&quot; + std::to_string(kMaxBails);
-        const char *st = g.state == GameState::kPaused ? &quot;PAUSED&quot;
-                         : g.player.mode == PlayerMode::kAir ? &quot;AIR&quot;
-                         : g.player.mode == PlayerMode::kGrind ? &quot;GRIND&quot;
-                         : g.player.mode == PlayerMode::kBail ? &quot;BAILED&quot; : &quot;GROUND&quot;;
-        s += &quot; | &quot; + std::string(st);
-    } else if (which == 1) {
-        s = &quot; COMBO: &quot;;
-        if (g.pending.empty() &amp;&amp; g.pendingGrindPoints &lt;= 0) {
-            s += &quot;-- chain tricks, then land clean to bank --&quot;;
-        } else {
-            s += g.pendingNames() + &quot;  =&quot; + std::to_string(g.pendingPoints()) +
-                 &quot;  x&quot; + twoDecimals(g.comboMultiplier()) + &quot;  (land to bank!)&quot;;
-        }
-        if (g.player.activeTrick &gt;= 0) {
-            const TrickDef &amp;def = kTricks[static_cast&lt;std::size_t&gt;(g.player.activeTrick)];
-            s += &quot;   &gt;&gt;&gt; &quot; + std::string(def.name) + &quot; &quot; +
-                 std::to_string(static_cast&lt;int&gt;(g.player.trickProgress * 100.0 + 0.5)) + &quot;%&quot;;
-        }
-        if (g.player.grab &gt;= 0) {
-            s += &quot;   &gt;&gt;&gt; &quot; + std::string(kTricks[static_cast&lt;std::size_t&gt;(g.player.grab)].name) +
-                 &quot; (release before landing!)&quot;;
-        }
-    } else if (which == 2) {
-        const double mph = std::fabs(g.player.vx) * 0.0447;
-        const double ft = std::max(0.0, g.player.y) * 0.0656;
-        char buf[128];
-        std::snprintf(buf, sizeof(buf), &quot; SPEED %4.1f mph | HEIGHT %4.1f ft | ZONE: %s&quot;,
-                      mph, ft, zoneName(g.player.x));
-        s = buf;
-    } else if (which == 3) { // banner / landing feedback
-        if (!g.banner.empty()) {
-            return centered(g.banner, W);
-        }
-        return &quot; Clean landings bank your combo. Bailed landings lose it. &quot;
-               &quot;Three bails end the run.&quot;;
-    } else { // controls
-        return &quot; LEFT/RIGHT or A/D: push   UP/W/SPACE: ollie   DOWN/S: grind on a rail   &quot;
-               &quot;J kickflip   K heelflip   L 360 shove-it   I melon   O indy   P pause   R restart   Q quit&quot;;
-    }
-    return std::string(); // unreachable: every which value returns above
-}
-
-std::string flushBuffer(const Buffer &amp;buf) {
-    std::string out;
-    for (const auto &amp;row : buf) {
-        int curFg = -1, curBg = -2;
-        bool curBold = false;
-        for (const Cell &amp;c : row) {
-            if (c.fg != curFg) { out += fgCode(c.fg); curFg = c.fg; }
-            if (c.bg != curBg) { out += (c.bg &lt; 0 ? std::string(&quot;\x1b[49m&quot;) : bgCode(c.bg)); curBg = c.bg; }
-            if (c.bold != curBold) { out += c.bold ? std::string(&quot;\x1b[1m&quot;) : std::string(&quot;\x1b[22m&quot;); curBold = c.bold; }
-            out += c.ch;
-        }
-        out += &quot;\x1b[0m\n&quot;;
-    }
-    return out;
-}
-
-std::string renderWorld(const Game &amp;g, int W, int H) {
-    Renderer r(g, W, H);
-    Buffer buf(static_cast&lt;std::size_t&gt;(r.rows), std::vector&lt;Cell&gt;(static_cast&lt;std::size_t&gt;(W)));
-    drawBackground(r, buf);
-    drawGround(r, buf);
-    drawRails(r, buf);
-    drawProps(r, buf);
-    drawNpcs(r, buf);
-    drawPlayer(r, buf);
-    drawFx(r, buf);
-    if (g.state == GameState::kPaused) {
-        drawText(buf, (W - 26) / 2, r.rows / 2 - 1, &quot;  == PAUSED ==  &quot;, 97, 41, true);
-        drawText(buf, (W - 30) / 2, r.rows / 2, &quot;  P: resume   R: restart   Q: quit  &quot;, 37, 41);
-    }
-    std::string out = fgCode(97) + padRight(hudLine(g, 0, W), W) + &quot;\x1b[0m\n&quot;;
-    out += fgCode(93) + padRight(hudLine(g, 1, W), W) + &quot;\x1b[0m\n&quot;;
-    out += fgCode(37) + padRight(hudLine(g, 2, W), W) + &quot;\x1b[0m\n&quot;;
-    out += flushBuffer(buf);
-    out += (g.bannerTimer &gt; 0.0 ? fgCode(g.bannerFg) : fgCode(90)) +
-           padRight(hudLine(g, 3, W), W) + &quot;\x1b[0m\n&quot;;
-    out += fgCode(90) + padRight(hudLine(g, 4, W), W) + &quot;\x1b[0m\n&quot;;
-    return out;
-}
-
-std::string renderTitle(const Game &amp;g, int W, int H) {
-    std::string out;
-    const char *art[] = {
-        &quot;        ^&quot;,
-        &quot;        O\\&quot;,
-        &quot;       /|*&quot;,
-        &quot;      / \\&quot;,
-        &quot;     ====&quot;,
-        &quot;     .  .&quot;,
-    };
-    struct RowText { int row; std::string text; int fg; bool bold; };
-    const RowText texts[] = {
-        {12, &quot;GOLDEN STATE SKATEPARK&quot;, 93, true},
-        {13, &quot;*  1997  *  VENICE BOARDWALK  *  EST. 1997  *&quot;, 97, false},
-        {15, &quot;Push, ollie, grind and land it -- chain tricks into&quot;, 37, false},
-        {16, &quot;combos. Bail on a bad landing and you lose it all.&quot;, 37, false},
-        {18, &quot;LEFT/RIGHT or A/D   push   |   UP/W/SPACE   ollie&quot;, 96, false},
-        {19, &quot;DOWN/S   grind on a rail   |   J kickflip   K heelflip&quot;, 96, false},
-        {20, &quot;L   360 shove-it   |   I melon grab   O indy grab&quot;, 96, false},
-        {21, &quot;P   pause   |   R   restart   |   Q   quit&quot;, 96, false},
-        {23, &quot;Press ENTER or SPACE to drop in&quot;, 93, true},
-        {24, &quot;BEST SCORE: &quot; + sixDigits(g.best), 90, false},
-    };
-    for (int row = 0; row &lt; H; ++row) {
-        const double f = H &gt; 1 ? static_cast&lt;double&gt;(row) / (H - 1) : 0.0;
-        const int bg = f &lt; 0.4 ? 44 : (f &lt; 0.6 ? 45 : (f &lt; 0.8 ? 43 : 41));
-        std::string line(W, &#x27; &#x27;);
-        if (row &gt;= 4 &amp;&amp; row &lt; 4 + 6 &amp;&amp; W &gt; 30) {
-            const std::string &amp;a = art[row - 4];
-            const int start = (W - 12) / 2;
-            for (std::size_t i = 0; i &lt; a.size() &amp;&amp; start + static_cast&lt;int&gt;(i) &lt; W; ++i)
-                line[static_cast&lt;std::size_t&gt;(start + static_cast&lt;int&gt;(i))] = a[i];
-        }
-        out += bgCode(bg);
-        bool wrote = false;
-        for (const RowText &amp;rt : texts) {
-            if (rt.row != row) continue;
-            out += fgCode(rt.fg);
-            if (rt.bold) out += &quot;\x1b[1m&quot;;
-            out += padRight(centered(rt.text, W), W);
-            if (rt.bold) out += &quot;\x1b[22m&quot;;
-            wrote = true;
-            break;
-        }
-        if (!wrote) out += line;
-        out += &quot;\x1b[0m\n&quot;;
-    }
-    return out;
-}
-
-std::string renderGameOver(const Game &amp;g, int W, int H) {
-    std::string out;
-    struct RowText { int row; std::string text; int fg; bool bold; };
-    const RowText texts[] = {
-        {H / 2 - 4, &quot;WIPEOUT!&quot;, 91, true},
-        {H / 2 - 2, &quot;Three bails -- the park claims another legend.&quot;, 97, false},
-        {H / 2, &quot;FINAL SCORE: &quot; + sixDigits(g.score), 93, false},
-        {H / 2 + 1, &quot;BEST SCORE: &quot; + sixDigits(g.best), 90, false},
-        {H / 2 + 4, &quot;Press ENTER or R for a new run&quot;, 97, true},
-    };
-    for (int row = 0; row &lt; H; ++row) {
-        const int bg = row &lt; H / 2 ? 41 : 100;
-        out += bgCode(bg);
-        bool wrote = false;
-        for (const RowText &amp;rt : texts) {
-            if (rt.row != row) continue;
-            out += fgCode(rt.fg);
-            if (rt.bold) out += &quot;\x1b[1m&quot;;
-            out += padRight(centered(rt.text, W), W);
-            if (rt.bold) out += &quot;\x1b[22m&quot;;
-            wrote = true;
-            break;
-        }
-        if (!wrote) out += std::string(static_cast&lt;std::size_t&gt;(W), &#x27; &#x27;);
-        out += &quot;\x1b[0m\n&quot;;
-    }
-    return out;
-}
-
-std::string renderScreen(const Game &amp;g, int W, int H) {
-    if (W &lt; 40) W = 40;
-    if (H &lt; 24) H = 24;
-    if (g.state == GameState::kTitle) return renderTitle(g, W, H);
-    if (g.state == GameState::kGameOver) return renderGameOver(g, W, H);
-    return renderWorld(g, W, H);
-}
-
-// ---------------------------------------------------------------------------
-// 7. INTERACTIVE TERMINAL HANDLING (POSIX only; demo/selftest need none)
-// ---------------------------------------------------------------------------
-
-struct TermiosGuard {
-#ifdef SKATE_POSIX
-    struct termios saved{};
-    bool active = false;
-    TermiosGuard() {
-        if (!isatty(STDIN_FILENO)) return;
-        if (tcgetattr(STDIN_FILENO, &amp;saved) != 0) return;
-        struct termios raw = saved;
-        raw.c_lflag &amp;= static_cast&lt;tcflag_t&gt;(~(ICANON | ECHO | ISIG));
-        raw.c_iflag &amp;= static_cast&lt;tcflag_t&gt;(~(IXON | ICRNL));
-        raw.c_cc[VMIN] = 0;
-        raw.c_cc[VTIME] = 0;
-        if (tcsetattr(STDIN_FILENO, TCSANOW, &amp;raw) == 0) active = true;
-    }
-    ~TermiosGuard() {
-        if (active) tcsetattr(STDIN_FILENO, TCSANOW, &amp;saved);
-    }
-#endif
-};
-
-void getTerminalSize(int &amp;w, int &amp;h) {
-    w = 100;
-    h = 36;
-#ifdef SKATE_POSIX
-    struct winsize ws{};
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &amp;ws) == 0 &amp;&amp; ws.ws_col &gt; 0 &amp;&amp; ws.ws_row &gt; 0) {
-        w = ws.ws_col;
-        h = ws.ws_row;
-    }
-#endif
-}
-
-// Decode one keypress (already read from the terminal) into `cur`.
-// Direction keys are sticky for a short window (see runInteractive) because
-// terminals have no key-release events; action keys are one-shot edges.
-void decodeKey(const std::string &amp;bytes, Input &amp;cur, double &amp;holdLeft, double &amp;holdRight, double &amp;holdDown) {
-    if (bytes.empty()) return;
-    const unsigned char c0 = static_cast&lt;unsigned char&gt;(bytes[0]);
-    if (c0 == 3) { cur.quit = true; return; } // Ctrl+C
-    if (c0 == 27) {                            // ESC or escape sequence
-        if (bytes.size() &gt;= 3 &amp;&amp; bytes[1] == &#x27;[&#x27;) {
-            switch (bytes[2]) {
-                case &#x27;D&#x27;: holdLeft = 0.18; break;
-                case &#x27;C&#x27;: holdRight = 0.18; break;
-                case &#x27;A&#x27;: cur.up = true; break;
-                case &#x27;B&#x27;: holdDown = 0.18; break;
-                default: break;
-            }
-        } else if (bytes.size() &gt;= 3 &amp;&amp; bytes[1] == &#x27;O&#x27;) {
-            switch (bytes[2]) {
-                case &#x27;D&#x27;: holdLeft = 0.18; break;
-                case &#x27;C&#x27;: holdRight = 0.18; break;
-                case &#x27;A&#x27;: cur.up = true; break;
-                case &#x27;B&#x27;: holdDown = 0.18; break;
-                default: break;
-            }
-        } else {
-            cur.pause = true; // bare ESC = pause
+    return p;
+  }
+  feedByte(b) {
+    if (b === null || b === undefined) return;
+    const u = b & 0xff;
+    // Handle UTF-8 multi-byte sequences cleanly
+    if (this.utf8Need > 0) {
+      if ((u & 0xc0) === 0x80) {
+        this.utf8Buf.push(u);
+        if (this.utf8Buf.length === this.utf8Need) {
+          const s = new TextDecoder().decode(new Uint8Array(this.utf8Buf));
+          this.utf8Buf = [];
+          this.utf8Need = 0;
+          this._putChar(s);
         }
         return;
+      } else {
+        this.utf8Buf = [];
+        this.utf8Need = 0;
+      }
     }
-    switch (c0) {
-        case &#x27;a&#x27;: case &#x27;A&#x27;: holdLeft = 0.18; break;
-        case &#x27;d&#x27;: case &#x27;D&#x27;: holdRight = 0.18; break;
-        case &#x27;w&#x27;: case &#x27;W&#x27;: case &#x27; &#x27;: cur.up = true; break;
-        case &#x27;s&#x27;: case &#x27;S&#x27;: holdDown = 0.18; break;
-        case &#x27;j&#x27;: case &#x27;J&#x27;: case &#x27;z&#x27;: case &#x27;Z&#x27;: cur.kickflip = true; break;
-        case &#x27;k&#x27;: case &#x27;K&#x27;: case &#x27;x&#x27;: case &#x27;X&#x27;: cur.heelflip = true; break;
-        case &#x27;l&#x27;: case &#x27;L&#x27;: case &#x27;c&#x27;: case &#x27;C&#x27;: cur.shoveit = true; break;
-        case &#x27;i&#x27;: case &#x27;I&#x27;: cur.melon = true; break;
-        case &#x27;o&#x27;: case &#x27;O&#x27;: cur.indy = true; break;
-        case &#x27;p&#x27;: case &#x27;P&#x27;: cur.pause = true; break;
-        case &#x27;r&#x27;: case &#x27;R&#x27;: cur.restart = true; break;
-        case &#x27;q&#x27;: case &#x27;Q&#x27;: cur.quit = true; break;
-        case &#x27;\r&#x27;: case &#x27;\n&#x27;: cur.start = true; break;
-        default: break;
+    if (this.state === 0 && u >= 0xc0) {
+      this.utf8Buf = [u];
+      this.utf8Need = (u & 0xe0) === 0xc0 ? 2 : ((u & 0xf0) === 0xe0 ? 3 : 4);
+      return;
     }
-}
-
-void pollInput(Input &amp;cur, double &amp;holdLeft, double &amp;holdRight, double &amp;holdDown) {
-#ifndef SKATE_POSIX
-    (void)cur; (void)holdLeft; (void)holdRight; (void)holdDown;
-#else
-    char buf[64];
-    const ssize_t n = read(STDIN_FILENO, buf, sizeof(buf));
-    if (n &lt;= 0) return;
-    std::string bytes(buf, static_cast&lt;std::size_t&gt;(n));
-    // Decode escape sequences first, then single keys.
-    for (std::size_t i = 0; i &lt; bytes.size();) {
-        if (static_cast&lt;unsigned char&gt;(bytes[i]) == 27 &amp;&amp; i + 2 &lt; bytes.size() &amp;&amp;
-            (bytes[i + 1] == &#x27;[&#x27; || bytes[i + 1] == &#x27;O&#x27;)) {
-            decodeKey(bytes.substr(i, 3), cur, holdLeft, holdRight, holdDown);
-            i += 3;
-        } else {
-            decodeKey(bytes.substr(i, 1), cur, holdLeft, holdRight, holdDown);
-            ++i;
+    const ch = String.fromCharCode(u);
+    if (this.state === 0) {
+      if (u === 0x1b) { this.state = 1; return; }
+      if (u === 13) { this.cx = 0; return; }
+      if (u === 10) { this.cy = Math.min(this.rows - 1, this.cy + 1); this.cx = 0; return; }
+      if (u >= 32) this._putChar(ch);
+    } else if (this.state === 1) {
+      if (ch === '[') { this.state = 2; this.csi = ''; }
+      else this.state = 0;
+    } else if (this.state === 2) {
+      if ((u >= 0x40 && u <= 0x7e)) {
+        this._execCSI(this.csi, ch);
+        this.state = 0;
+      } else {
+        this.csi += ch;
+      }
+    }
+  }
+  _putChar(ch) {
+    if (this.cy >= 0 && this.cy < this.rows && this.cx >= 0 && this.cx < this.cols) {
+      const cell = this.grid[this.cy][this.cx];
+      cell.ch = ch;
+      cell.fg = this.fg;
+      cell.bg = this.bg;
+      cell.bold = this.bold;
+      this.dirty = true;
+    }
+    this.cx++;
+    if (this.cx >= this.cols) { this.cx = this.cols - 1; }
+  }
+  _clearRange(r0, c0, r1, c1) {
+    for (let r = r0; r < r1; r++)
+      for (let c = (r === r0 ? c0 : 0); c < (r === r1 - 1 ? c1 : this.cols); c++) {
+        const cell = this.grid[r][c];
+        cell.ch = ' '; cell.fg = '#e2e8f0'; cell.bg = '#0c1018'; cell.bold = false;
+      }
+    this.dirty = true;
+  }
+  _execCSI(params, cmd) {
+    const clean = params.startsWith('?') ? params.slice(1) : params;
+    const nums = clean ? clean.split(';').map(x => parseInt(x || '0', 10)) : [];
+    if (cmd === 'H' || cmd === 'f') {
+      const row = Math.max(1, nums[0] || 1) - 1;
+      const col = Math.max(1, nums[1] || 1) - 1;
+      this.cy = Math.min(this.rows - 1, row);
+      this.cx = Math.min(this.cols - 1, col);
+    } else if (cmd === 'J') {
+      const m = nums[0] || 0;
+      if (m === 2 || m === 3) this._clearRange(0, 0, this.rows, this.cols);
+      else if (m === 0) this._clearRange(this.cy, this.cx, this.rows, this.cols);
+    } else if (cmd === 'K') {
+      this._clearRange(this.cy, this.cx, this.cy + 1, this.cols);
+    } else if (cmd === 'm') {
+      const list = nums.length ? nums : [0];
+      for (let i = 0; i < list.length; i++) {
+        const v = list[i];
+        if (v === 0) { this.fg = '#e2e8f0'; this.bg = '#0c1018'; this.bold = false; }
+        else if (v === 1) this.bold = true;
+        else if (v === 22) this.bold = false;
+        else if (v >= 30 && v <= 37) this.fg = this.pal16[v - 30 + (this.bold ? 8 : 0)];
+        else if (v >= 90 && v <= 97) this.fg = this.pal16[v - 90 + 8];
+        else if (v === 39) this.fg = '#e2e8f0';
+        else if (v >= 40 && v <= 47) this.bg = this.pal16[v - 40];
+        else if (v >= 100 && v <= 107) this.bg = this.pal16[v - 100 + 8];
+        else if (v === 49) this.bg = '#0c1018';
+        else if (v === 38 && list[i + 1] === 5 && i + 2 < list.length) {
+          this.fg = this.pal256[list[i + 2] & 255] || '#e2e8f0'; i += 2;
+        } else if (v === 48 && list[i + 1] === 5 && i + 2 < list.length) {
+          this.bg = this.pal256[list[i + 2] & 255] || '#0c1018'; i += 2;
+        } else if (v === 38 && list[i + 1] === 2 && i + 4 < list.length) {
+          this.fg = `rgb(${list[i+2]},${list[i+3]},${list[i+4]})`; i += 4;
+        } else if (v === 48 && list[i + 1] === 2 && i + 4 < list.length) {
+          this.bg = `rgb(${list[i+2]},${list[i+3]},${list[i+4]})`; i += 4;
         }
+      }
     }
-#endif
-}
-
-void runInteractive() {
-    TermiosGuard term;
-    std::cout &lt;&lt; &quot;\x1b[?1049h\x1b[?25l\x1b[H&quot;; // alt screen, hide cursor
-    Game game;
-    double holdLeft = 0.0, holdRight = 0.0, holdDown = 0.0;
-    double accumulator = 0.0;
-    constexpr double kDt = 1.0 / 60.0;
-    auto last = std::chrono::steady_clock::now();
-    while (!game.quitRequested) {
-        int w, h;
-        getTerminalSize(w, h);
-        game.viewW = static_cast&lt;double&gt;(w) * kSX;
-        game.viewH = static_cast&lt;double&gt;(std::max(20, h - 5)) * kSY;
-
-        Input cur;
-        pollInput(cur, holdLeft, holdRight, holdDown);
-        holdLeft = std::max(0.0, holdLeft - kDt);
-        holdRight = std::max(0.0, holdRight - kDt);
-        holdDown = std::max(0.0, holdDown - kDt);
-        cur.left = holdLeft &gt; 0.0;
-        cur.right = holdRight &gt; 0.0;
-        cur.down = holdDown &gt; 0.0;
-
-        const auto now = std::chrono::steady_clock::now();
-        double frame = std::chrono::duration&lt;double&gt;(now - last).count();
-        last = now;
-        frame = clampd(frame, 0.0, 0.1);
-        accumulator += frame;
-        int steps = 0;
-        while (accumulator &gt;= kDt &amp;&amp; steps &lt; 4) {
-            game.update(kDt, cur);
-            accumulator -= kDt;
-            ++steps;
+  }
+  _render() {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#0c1018';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.textBaseline = 'top';
+    for (let r = 0; r < this.rows; r++) {
+      const y = r * this.ch;
+      const row = this.grid[r];
+      for (let c = 0; c < this.cols; c++) {
+        const cell = row[c];
+        const x = c * this.cw;
+        if (cell.bg !== '#0c1018') {
+          ctx.fillStyle = cell.bg;
+          ctx.fillRect(x, y, this.cw, this.ch);
         }
-        std::cout &lt;&lt; &quot;\x1b[H&quot; &lt;&lt; renderScreen(game, w, h) &lt;&lt; &quot;\x1b[J&quot; &lt;&lt; std::flush;
-        const auto elapsed = std::chrono::duration&lt;double&gt;(std::chrono::steady_clock::now() - last).count();
-        if (elapsed &lt; kDt) std::this_thread::sleep_for(std::chrono::duration&lt;double&gt;(kDt - elapsed));
-    }
-    std::cout &lt;&lt; &quot;\x1b[?25h\x1b[?1049l&quot; &lt;&lt; std::flush; // show cursor, restore screen
-}
-
-// ---------------------------------------------------------------------------
-// 8. SELFTEST &amp; DEMO (headless, deterministic)
-// ---------------------------------------------------------------------------
-
-Input makeInput(bool left = false, bool right = false, bool up = false, bool down = false) {
-    Input in;
-    in.left = left;
-    in.right = right;
-    in.up = up;
-    in.down = down;
-    return in;
-}
-
-void step(Game &amp;g, const Input &amp;in, double seconds) {
-    const double dt = 1.0 / 60.0;
-    for (double t = 0.0; t &lt; seconds; t += dt) g.update(dt, in);
-}
-
-int runSelfTest() {
-    int failures = 0;
-    auto check = [&amp;](const char *name, bool ok) {
-        std::cout &lt;&lt; (ok ? &quot;PASS&quot; : &quot;FAIL&quot;) &lt;&lt; &quot;: &quot; &lt;&lt; name &lt;&lt; &quot;\n&quot;;
-        if (!ok) ++failures;
-    };
-
-    // 1. Pushing accelerates and moves the player (start on a clear stretch,
-    //    away from the pedestrian at x=320, so no NPC bail interrupts it).
-    {
-        Game g;
-        g.startRun();
-        g.player.x = 3800.0;
-        step(g, makeInput(false, true), 1.5);
-        check(&quot;push right accelerates&quot;, g.player.vx &gt; 200.0);
-        check(&quot;push right moves player&quot;, g.player.x &gt; 4100.0);
-    }
-    // 2. Ollie + kickflip lands clean and banks points.
-    {
-        Game g;
-        g.startRun();
-        step(g, makeInput(false, true), 0.5);
-        g.update(1.0 / 60.0, makeInput(false, true, true)); // ollie
-        step(g, makeInput(false, true), 0.25);              // crouch + launch
-        check(&quot;ollie leaves the ground&quot;, g.player.mode == PlayerMode::kAir);
-        Input flip = makeInput(false, true);
-        flip.kickflip = true;
-        g.update(1.0 / 60.0, flip);
-        step(g, makeInput(false, true), 3.0); // land
-        check(&quot;kickflip banks score&quot;, g.score &gt; 0);
-        std::cout &lt;&lt; &quot;  (score after ollie+kickflip: &quot; &lt;&lt; g.score &lt;&lt; &quot;)\n&quot;;
-    }
-    // 3. Grinding a rail accrues points, then ollie off.
-    {
-        Game g;
-        g.startRun();
-        g.player.x = 1000.0;
-        g.player.y = 110.0;
-        g.player.vy = -50.0;
-        g.player.vx = 320.0;
-        g.player.mode = PlayerMode::kAir;
-        g.update(1.0 / 60.0, makeInput(false, true, false, true)); // DOWN onto rail
-        check(&quot;grind entry locks onto rail&quot;, g.player.mode == PlayerMode::kGrind);
-        step(g, makeInput(false, true), 1.0);
-        check(&quot;grind accrues points&quot;, g.pendingGrindPoints &gt;= 100);
-        g.update(1.0 / 60.0, makeInput(false, true, true)); // ollie off
-        check(&quot;ollie exits grind&quot;, g.player.mode == PlayerMode::kAir);
-    }
-    // 4. Landing with an incomplete flip bails.
-    {
-        Game g;
-        g.startRun();
-        g.player.x = 1200.0;
-        g.player.y = groundHeight(1200.0) + 40.0;
-        g.player.vy = -100.0;
-        g.player.vx = 200.0;
-        g.player.mode = PlayerMode::kAir;
-        Input flip = makeInput(false, true);
-        flip.kickflip = true;
-        g.update(1.0 / 60.0, flip);
-        g.player.y = groundHeight(1200.0) + 3.0;
-        g.player.vy = -700.0;
-        g.update(1.0 / 60.0, makeInput(false, true));
-        check(&quot;incomplete flip bails&quot;, g.player.mode == PlayerMode::kBail);
-        check(&quot;bail is counted&quot;, g.bails == 1);
-    }
-    // 5. Landing while holding a grab bails.
-    {
-        Game g;
-        g.startRun();
-        g.player.x = 1200.0;
-        g.player.y = groundHeight(1200.0) + 40.0;
-        g.player.vy = -100.0;
-        g.player.vx = 200.0;
-        g.player.mode = PlayerMode::kAir;
-        Input grab = makeInput(false, true);
-        grab.melon = true;
-        g.update(1.0 / 60.0, grab);
-        g.player.y = groundHeight(1200.0) + 3.0;
-        g.player.vy = -700.0;
-        g.update(1.0 / 60.0, makeInput(false, true));
-        check(&quot;landing in a grab bails&quot;, g.player.mode == PlayerMode::kBail);
-    }
-    // 6. Running into an NPC at speed bails.
-    {
-        Game g;
-        g.startRun();
-        if (!g.npcs.empty()) {
-            g.player.x = g.npcs[0].x;
-            g.player.y = groundHeight(g.npcs[0].x);
-            g.player.vx = 420.0;
-            g.player.mode = PlayerMode::kGround;
-            g.update(1.0 / 60.0, makeInput());
-            check(&quot;hitting an NPC at speed bails&quot;, g.player.mode == PlayerMode::kBail);
-        } else {
-            check(&quot;NPCs exist&quot;, false);
+        if (cell.ch !== ' ') {
+          ctx.font = (cell.bold ? 'bold ' : '') + '15px "JetBrains Mono", "Fira Code", ui-monospace, monospace';
+          ctx.fillStyle = cell.fg;
+          ctx.fillText(cell.ch, x + 0.5, y + 2);
         }
+      }
     }
-    // 7. Three bails end the run, and restart works.
-    {
-        Game g;
-        g.startRun();
-        for (int i = 0; i &lt; 3; ++i) {
-            g.player.x = 1200.0;
-            g.player.y = groundHeight(1200.0) + 40.0;
-            g.player.vy = -100.0;
-            g.player.vx = 200.0;
-            g.player.mode = PlayerMode::kAir;
-            Input flip = makeInput(false, true);
-            flip.kickflip = true;
-            g.update(1.0 / 60.0, flip);
-            g.player.y = groundHeight(1200.0) + 3.0;
-            g.player.vy = -700.0;
-            g.update(1.0 / 60.0, makeInput(false, true)); // bail
-            step(g, makeInput(), 1.5);                     // respawn / game over
-        }
-        check(&quot;three bails end the run&quot;, g.state == GameState::kGameOver);
-        Input start;
-        start.start = true;
-        g.update(1.0 / 60.0, start);
-        check(&quot;restart from game over&quot;, g.state == GameState::kPlaying &amp;&amp; g.bails == 0);
-    }
-
-    std::cout &lt;&lt; (failures == 0 ? &quot;ALL SELFTESTS PASSED&quot; : &quot;SELFTESTS FAILED&quot;) &lt;&lt; &quot;\n&quot;;
-    return failures == 0 ? 0 : 1;
+    this.dirty = false;
+  }
+  _loop() {
+    if (this.dirty) this._render();
+    requestAnimationFrame(() => this._loop());
+  }
 }
 
-Input demoInput(double t) {
-    Input in;
-    in.right = true;
-    auto pulse = [&amp;](double a, double b) { return t &gt;= a &amp;&amp; t &lt; b; };
-    if (pulse(2.0, 2.05)) in.up = true;         // ollie
-    if (pulse(2.3, 2.35)) in.kickflip = true;   // kickflip
-    if (pulse(4.0, 4.05)) in.up = true;         // (teleport showcase below)
-    if (pulse(4.08, 4.13)) in.down = true;       // grind the long rail
-    if (pulse(5.5, 5.55)) in.up = true;         // ollie off the rail
-    if (pulse(5.75, 5.8)) in.shoveit = true;    // 360 shove-it
-    return in;
-}
+const canvas = document.getElementById('canvas');
+const term = new AnsiTerminalCanvas(canvas, 110, 34);
+const statusEl = document.getElementById('wasmStatus');
+createSkateModule({
+  noInitialRun: false,
+  preRun: [function(mod) {
+    mod.FS.init(null, (byte) => term.feedByte(byte), null);
+  }],
+  onRuntimeInitialized: () => {
+    statusEl.textContent = 'LIVE (WASM)';
+    statusEl.className = 'badge ok';
+  },
+}).catch(err => {
+  statusEl.textContent = 'WASM Error';
+  statusEl.className = 'badge err';
+  console.error(err);
+});
 
-int runDemo(double seconds) {
-    Game g;
-    g.viewW = 100.0 * kSX;
-    g.viewH = 31.0 * kSY;
-    g.startRun();
-    const double dt = 1.0 / 60.0;
-    int frame = 0;
-    for (double t = 0.0; t &lt; seconds; t += dt, ++frame) {
-        // Scripted showcase: at t=4 place the skater above the long rail
-        // so the grind can be seen in a short demo.
-        if (frame == 240) {
-            g.player.x = 1000.0;
-            g.player.y = 110.0;
-            g.player.vy = -50.0;
-            g.player.vx = 320.0;
-            g.player.mode = PlayerMode::kAir;
-            g.player.activeTrick = -1;
-            g.player.grab = -1;
-        }
-        g.update(dt, demoInput(t));
-        if (frame % 12 == 0) {
-            std::cout &lt;&lt; &quot;\n===== demo frame &quot; &lt;&lt; frame &lt;&lt; &quot; (t=&quot; &lt;&lt; t &lt;&lt; &quot;s) =====\n&quot;;
-            std::cout &lt;&lt; renderScreen(g, 100, 36);
-        }
-    }
-    return 0;
-}
-
-} // namespace
-
-int main(int argc, char **argv) {
-    if (argc &gt; 1 &amp;&amp; std::string(argv[1]) == &quot;--help&quot;) {
-        std::cout &lt;&lt;
-            &quot;Golden State Skatepark &#x27;97\n&quot;
-            &quot;  ./skateboarding              interactive game\n&quot;
-            &quot;  ./skateboarding --demo [sec] scripted showcase (default 12s)\n&quot;
-            &quot;  ./skateboarding --selftest   headless physics/scoring tests\n&quot;
-            &quot;Build: g++ -std=c++17 -O2 -Wall -Wextra -o skateboarding skateboarding.cpp\n&quot;;
-        return 0;
-    }
-    if (argc &gt; 1 &amp;&amp; std::string(argv[1]) == &quot;--selftest&quot;) return runSelfTest();
-    if (argc &gt; 1 &amp;&amp; std::string(argv[1]) == &quot;--demo&quot;) {
-        double seconds = 12.0;
-        if (argc &gt; 2) seconds = std::atof(argv[2]);
-        return runDemo(std::max(1.0, seconds));
-    }
-    runInteractive();
-    return 0;
-}
-
-// ============================================================================
-// KNOWN LIMITATIONS &amp; NEXT IMPROVEMENTS
-//   * Terminal rendering: the world is ASCII art, so slopes are staircases
-//     and the skater is a handful of glyphs. A pixel renderer (SDL2 / OpenGL)
-//     would allow smooth ramps, a quarter-pipe curve, and real animation.
-//   * Single-file, single-threaded, 60 Hz fixed-step physics with no
-//     interpolation; input is press-based (terminals have no key-release),
-//     so pushing uses a short sticky window instead of true held keys.
-//   * No audio. A tiny beeper (kick / land / bail) or generated WAV loop
-//     would add a lot of 90s arcade feel without external assets.
-//   * Ramps are piecewise-linear; there are no vert walls, banks with
-//     momentum, or a bowl. Rails are straight segments only.
-//   * NPCs are scenery with a bump/bail rule, not AI -- they walk fixed
-//     ranges and never react beyond pausing after a bump.
-//   * Scoring is flat per-trick with a chain multiplier; no style meter,
-//     manual (nose/tail) system, or trick-linking bonuses like THPS.
-//   * Best score lives only in memory; persisting it to a file, adding
-//     gamepad support, and a proper level editor would be next steps.
-// ============================================================================
-</script>
+  </script>
 </body>
 </html>
