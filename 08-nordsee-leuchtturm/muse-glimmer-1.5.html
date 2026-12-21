@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>North Sea Lighthouse — Interactive 3D Sunset Scene</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #0b1526;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #ffffff;
+  }
+  #app { position: fixed; inset: 0; }
+  #app canvas { display: block; }
+
+  #ui-panel {
+    position: fixed; top: 20px; left: 20px; z-index: 10;
+    width: 288px; max-width: calc(100vw - 40px);
+    padding: 18px 20px 16px;
+    border-radius: 18px;
+    background: rgba(10, 18, 34, 0.58);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.38);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+  }
+  #ui-panel h1 {
+    margin: 0; font-size: 20px; font-weight: 700; letter-spacing: 0.4px; line-height: 1.2;
+  }
+  #ui-panel .subtitle {
+    margin: 4px 0 16px; font-size: 12.5px; line-height: 1.45;
+    color: rgba(255, 255, 255, 0.72);
+  }
+  .control { margin-bottom: 15px; }
+  .control:last-of-type { margin-bottom: 12px; }
+  .control-row {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 7px; font-size: 13.5px; font-weight: 600; letter-spacing: 0.2px;
+  }
+  .control-row output { font-weight: 500; color: #ffd9a0; font-size: 12.5px; }
+  input[type="range"] {
+    width: 100%; accent-color: #ff9a3d; cursor: pointer; height: 22px; margin: 0;
+  }
+  .preset-buttons { display: flex; gap: 6px; margin-top: 2px; }
+  .preset-btn {
+    flex: 1; padding: 8px 4px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.10); color: #ffffff;
+    font-size: 12px; font-weight: 600; letter-spacing: 0.2px;
+    transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+  }
+  .preset-btn:hover { background: rgba(255, 255, 255, 0.20); }
+  .preset-btn:active { transform: scale(0.97); }
+  .preset-btn.active {
+    background: #ff7a33; border-color: #ffb37a; color: #1c1005;
+  }
+  .toggle-row {
+    display: flex; align-items: center; gap: 9px;
+    font-size: 13.5px; font-weight: 600; cursor: pointer; padding: 4px 0;
+  }
+  .toggle-row input { width: 16px; height: 16px; accent-color: #ff9a3d; cursor: pointer; }
+  .divider { height: 1px; margin: 14px 0; background: rgba(255, 255, 255, 0.14); }
+  #hide-ui-btn {
+    width: 100%; padding: 9px 12px; border-radius: 10px; cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    background: rgba(255, 255, 255, 0.10); color: #ffffff;
+    font-size: 13px; font-weight: 600; letter-spacing: 0.2px;
+    transition: background 0.2s ease;
+  }
+  #hide-ui-btn:hover { background: rgba(255, 255, 255, 0.22); }
+
+  #show-ui-btn {
+    position: fixed; bottom: 20px; right: 20px; z-index: 10;
+    display: none; padding: 10px 16px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(10, 18, 34, 0.62); color: #ffffff;
+    font-size: 13px; font-weight: 600;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  #show-ui-btn:hover { background: rgba(255, 122, 51, 0.85); }
+
+  #hint {
+    position: fixed; bottom: 20px; left: 20px; z-index: 9;
+    padding: 8px 14px; border-radius: 999px;
+    background: rgba(10, 18, 34, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 12.5px; color: rgba(255, 255, 255, 0.82);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    pointer-events: none;
+  }
+  @media (max-width: 560px) {
+    #ui-panel { top: 12px; left: 12px; padding: 14px 16px; }
+    #hint { display: none; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="app"></div>
+
+<div id="ui-panel">
+  <h1>North Sea Lighthouse</h1>
+  <p class="subtitle">A rocky island lighthouse at sunset. Drag the scene to explore the harbour.</p>
+
+  <div class="control">
+    <div class="control-row">
+      <label for="wave-slider">Wave Intensity</label>
+      <output id="wave-value" for="wave-slider">1.00x</output>
+    </div>
+    <input type="range" id="wave-slider" min="0.2" max="2.0" step="0.05" value="1.0" aria-label="Wave intensity">
+  </div>
+
+  <div class="control">
+    <div class="control-row">
+      <label for="time-slider">Time of Day</label>
+      <output id="time-value">Sunset</output>
+    </div>
+    <input type="range" id="time-slider" min="0" max="2" step="1" value="1" aria-label="Time of day">
+    <div class="preset-buttons" role="group" aria-label="Time of day presets">
+      <button type="button" class="preset-btn" data-preset="0">Afternoon</button>
+      <button type="button" class="preset-btn active" data-preset="1">Sunset</button>
+      <button type="button" class="preset-btn" data-preset="2">Stormy Night</button>
+    </div>
+  </div>
+
+  <label class="toggle-row">
+    <input type="checkbox" id="autorotate-toggle">
+    Auto-Rotate Camera
+  </label>
+
+  <div class="divider"></div>
+  <button type="button" id="hide-ui-btn">Hide UI</button>
+</div>
+
+<button type="button" id="show-ui-btn">Show UI</button>
+<div id="hint">Drag to orbit &middot; Scroll to zoom &middot; Right-drag to pan</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- Renderer, Scene, Camera, Controls ---------- */
+
+const app = document.getElementById('app');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xff9a4d);
+scene.fog = new THREE.Fog(0xf08a52, 45, 170);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 500);
+camera.position.set(18, 11, 23);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 4.5, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 8;
+controls.maxDistance = 60;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.autoRotateSpeed = 0.8;
+
+/* ---------- Lights ---------- */
+
+const hemisphereLight = new THREE.HemisphereLight(0xffb37a, 0x2a3550, 0.55);
+scene.add(hemisphereLight);
+
+const sunLight = new THREE.DirectionalLight(0xff8a3d, 2.1);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.left = -18;
+sunLight.shadow.camera.right = 18;
+sunLight.shadow.camera.top = 18;
+sunLight.shadow.camera.bottom = -18;
+sunLight.shadow.camera.near = 5;
+sunLight.shadow.camera.far = 110;
+sunLight.shadow.bias = -0.0005;
+scene.add(sunLight);
+scene.add(sunLight.target);
+
+/* ---------- Sky Dome (gradient + sun glow) ---------- */
+
+const skyUniforms = {
+  uTopColor:    { value: new THREE.Color(0x2b3a6e) },
+  uBottomColor: { value: new THREE.Color(0xff9a4d) },
+  uSunDirection:{ value: new THREE.Vector3(-0.72, 0.16, 0.32).normalize() },
+  uSunColor:    { value: new THREE.Color(0xff8a3d) }
+};
+
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(180, 32, 16),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: skyUniforms,
+    vertexShader: `
+      varying vec3 vWorldPosition;
+      void main() {
+        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+        vWorldPosition = worldPosition.xyz;
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTopColor;
+      uniform vec3 uBottomColor;
+      uniform vec3 uSunDirection;
+      uniform vec3 uSunColor;
+      varying vec3 vWorldPosition;
+      void main() {
+        vec3 direction = normalize(vWorldPosition);
+        float h = direction.y * 0.5 + 0.5;
+        vec3 color = mix(uBottomColor, uTopColor, pow(max(h, 0.0), 0.8));
+        float sunAmount = max(dot(direction, normalize(uSunDirection)), 0.0);
+        color += uSunColor * pow(sunAmount, 32.0) * 0.55;
+        color += uSunColor * pow(sunAmount, 350.0) * 1.2;
+        gl_FragColor = vec4(color, 1.0);
+      }
+    `
+  })
+);
+scene.add(skyDome);
+
+/* Sun disc + halo */
+const sunMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(3.2, 24, 16),
+  new THREE.MeshBasicMaterial({ color: 0xff8a3d, fog: false })
+);
+scene.add(sunMesh);
+
+const sunHalo = new THREE.Mesh(
+  new THREE.SphereGeometry(6.2, 24, 16),
+  new THREE.MeshBasicMaterial({
+    color: 0xff8a3d, transparent: true, opacity: 0.28,
+    blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+  })
+);
+scene.add(sunHalo);
+
+/* ---------- Ocean: custom GLSL wave shader ---------- */
+
+const oceanUniforms = {
+  uTime:           { value: 0 },
+  uWaveIntensity:  { value: 1.0 },
+  uSunDirection:   { value: new THREE.Vector3(-0.72, 0.16, 0.32).normalize() },
+  uSunColor:       { value: new THREE.Color(0xff8a3d) },
+  uDeepColor:      { value: new THREE.Color(0x1c315e) },
+  uShallowColor:   { value: new THREE.Color(0x4a8aa8) },
+  uSkyColor:       { value: new THREE.Color(0xff9a4d) },
+  uFogColor:       { value: new THREE.Color(0xf08a52) }
+};
+
+const ocean = new THREE.Mesh(
+  new THREE.PlaneGeometry(240, 240, 160, 160),
+  new THREE.ShaderMaterial({
+    uniforms: oceanUniforms,
+    vertexShader: `
+      uniform float uTime;
+      uniform float uWaveIntensity;
+      varying vec3 vWorldPosition;
+      varying vec3 vNormal;
+      varying float vHeight;
+
+      float waveHeight(vec2 p, float t) {
+        float h = 0.0;
+        h += sin(p.x * 0.35 + t * 1.2) * 0.35;
+        h += sin(p.y * 0.28 - t * 0.9) * 0.30;
+        h += sin((p.x + p.y) * 0.18 + t * 0.7) * 0.25;
+        h += sin(length(p) * 0.40 - t * 1.6) * 0.18;
+        h += sin(p.x * 0.90 - t * 2.2) * 0.08;
+        return h * uWaveIntensity;
+      }
+
+      void main() {
+        vec3 pos = position;
+        float h = waveHeight(pos.xy, uTime);
+        pos.z += h;
+        vHeight = h;
+
+        float eps = 0.35;
+        float hx = waveHeight(pos.xy + vec2(eps, 0.0), uTime);
+        float hz = waveHeight(pos.xy + vec2(0.0, eps), uTime);
+        vec3 localNormal = normalize(vec3(-(hx - h) / eps, -(hz - h) / eps, 1.0));
+        vNormal = normalize(mat3(modelMatrix) * localNormal);
+
+        vec4 worldPosition = modelMatrix * vec4(pos, 1.0);
+        vWorldPosition = worldPosition.xyz;
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSunDirection;
+      uniform vec3 uSunColor;
+      uniform vec3 uDeepColor;
+      uniform vec3 uShallowColor;
+      uniform vec3 uSkyColor;
+      uniform vec3 uFogColor;
+      varying vec3 vWorldPosition;
+      varying vec3 vNormal;
+      varying float vHeight;
+
+      void main() {
+        vec3 viewDirection = normalize(cameraPosition - vWorldPosition);
+        vec3 N = normalize(vNormal);
+
+        float fresnel = pow(1.0 - max(dot(N, viewDirection), 0.0), 3.0);
+        float depthMix = smoothstep(-0.55, 0.65, vHeight);
+        vec3 waterColor = mix(uDeepColor, uShallowColor, depthMix);
+
+        vec3 reflectDirection = reflect(-viewDirection, N);
+        float sunAmount = max(dot(reflectDirection, normalize(uSunDirection)), 0.0);
+        float specular = pow(sunAmount, 220.0);
+        float broadReflection = pow(sunAmount, 24.0);
+
+        vec3 color = mix(waterColor, uSkyColor, fresnel * 0.65);
+        color += uSunColor * (specular * 2.8 + broadReflection * 0.35);
+
+        float sparkle = sin(vWorldPosition.x * 14.0 + uTime * 3.0)
+                      * sin(vWorldPosition.z * 12.0 - uTime * 2.4);
+        color += uSunColor * pow(max(sparkle, 0.0), 12.0) * 0.35;
+
+        float foam = smoothstep(0.5, 0.75, vHeight) * 0.35;
+        color = mix(color, vec3(0.95, 0.97, 1.0), foam);
+
+        float fogFactor = smoothstep(55.0, 170.0, distance(cameraPosition, vWorldPosition));
+        color = mix(color, uFogColor, fogFactor);
+
+        gl_FragColor = vec4(color, 1.0);
+      }
+    `
+  })
+);
+ocean.rotation.x = -Math.PI / 2;
+ocean.position.y = 0;
+scene.add(ocean);
+
+/* ---------- Stars & Rain (stormy night) ---------- */
+
+function buildStars() {
+  const count = 700;
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const theta = Math.random() * Math.PI * 2;
+    const elevation = Math.random() * Math.PI * 0.45 + 0.08;
+    const radius = 168;
+    positions[i * 3]     = Math.cos(theta) * Math.cos(elevation) * radius;
+    positions[i * 3 + 1] = Math.sin(elevation) * radius;
+    positions[i * 3 + 2] = Math.sin(theta) * Math.cos(elevation) * radius;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const material = new THREE.PointsMaterial({
+    color: 0xffffff, size: 0.8, transparent: true, opacity: 0.25,
+    depthWrite: false, fog: false
+  });
+  return new THREE.Points(geometry, material);
+}
+const stars = buildStars();
+scene.add(stars);
+
+const RAIN_COUNT = 900;
+const rainPositions = new Float32Array(RAIN_COUNT * 3);
+for (let i = 0; i < RAIN_COUNT; i++) {
+  rainPositions[i * 3]     = (Math.random() - 0.5) * 60;
+  rainPositions[i * 3 + 1] = Math.random() * 30;
+  rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 60;
+}
+const rainGeometry = new THREE.BufferGeometry();
+rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+const rainMaterial = new THREE.PointsMaterial({
+  color: 0xaaccee, size: 0.14, transparent: true, opacity: 0, depthWrite: false
+});
+const rain = new THREE.Points(rainGeometry, rainMaterial);
+scene.add(rain);
+
+/* ---------- Shared Materials ---------- */
+
+const rockMaterial = new THREE.MeshStandardMaterial({
+  color: 0x6b6259, roughness: 1.0, metalness: 0.0, flatShading: true
+});
+const darkRockMaterial = new THREE.MeshStandardMaterial({
+  color: 0x4e463e, roughness: 1.0, metalness: 0.0, flatShading: true
+});
+const grassMaterial = new THREE.MeshStandardMaterial({
+  color: 0x4a7c3a, roughness: 1.0, metalness: 0.0
+});
+const woodMaterial = new THREE.MeshStandardMaterial({
+  color: 0x7a5230, roughness: 0.9, metalness: 0.0
+});
+const woodDarkMaterial = new THREE.MeshStandardMaterial({
+  color: 0x54391f, roughness: 0.95, metalness: 0.0
+});
+const whiteMaterial = new THREE.MeshStandardMaterial({
+  color: 0xf2ead8, roughness: 0.85, metalness: 0.0
+});
+const roofMaterial = new THREE.MeshStandardMaterial({
+  color: 0xa33b2e, roughness: 0.8, metalness: 0.0
+});
+const lampGlassMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffe9a8, emissive: 0xffc44d, emissiveIntensity: 2.4,
+  roughness: 0.2, metalness: 0.0
+});
+const windowGlassMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffd27a, emissive: 0xff9d2e, emissiveIntensity: 2.2,
+  roughness: 0.25, metalness: 0.0
+});
+const darkMetalMaterial = new THREE.MeshStandardMaterial({
+  color: 0x2b2f36, roughness: 0.55, metalness: 0.6
+});
+const cloudMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffffff, roughness: 1.0, metalness: 0.0,
+  transparent: true, opacity: 0.75, emissive: 0xffffff, emissiveIntensity: 0.12
+});
+
+function makeStripeTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128; canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const bands = 6;
+  for (let i = 0; i < bands; i++) {
+    ctx.fillStyle = (i % 2 === 0) ? '#c1272d' : '#f5f0e6';
+    ctx.fillRect(0, (i * canvas.height) / bands, canvas.width, canvas.height / bands);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function shadowed(mesh) {
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/* ---------- Island ---------- */
+
+const ISLAND_TOP = 1.62;
+
+const islandRock = new THREE.Mesh(
+  new THREE.CylinderGeometry(5.2, 7.4, 2.6, 28, 4),
+  rockMaterial
+);
+{
+  const pos = islandRock.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const hash = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+    const scale = 0.92 + hash * 0.16;
+    pos.setX(i, x * scale);
+    pos.setZ(i, z * scale);
+  }
+  islandRock.geometry.computeVertexNormals();
+}
+shadowed(islandRock);
+scene.add(islandRock);
+
+const grassTop = shadowed(new THREE.Mesh(
+  new THREE.CylinderGeometry(4.7, 5.15, 0.55, 28), grassMaterial
+));
+grassTop.position.y = 1.35;
+scene.add(grassTop);
+
+/* Scattered rocks around the shore */
+for (let i = 0; i < 11; i++) {
+  const radius = 0.4 + Math.random() * 0.55;
+  const rock = shadowed(new THREE.Mesh(new THREE.DodecahedronGeometry(radius, 0), darkRockMaterial));
+  const angle = (i / 11) * Math.PI * 2 + Math.random() * 0.3;
+  const distance = 6.6 + Math.random() * 2.0;
+  rock.position.set(Math.cos(angle) * distance, 0.15 + Math.random() * 0.2, Math.sin(angle) * distance);
+  rock.scale.y = 0.6 + Math.random() * 0.3;
+  rock.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+  scene.add(rock);
+}
+/* A couple of rocks on the island itself */
+for (let i = 0; i < 3; i++) {
+  const rock = shadowed(new THREE.Mesh(new THREE.DodecahedronGeometry(0.35 + Math.random() * 0.25, 0), rockMaterial));
+  const angle = i * 2.1 + 0.6;
+  rock.position.set(Math.cos(angle) * 4.2, ISLAND_TOP - 0.1, Math.sin(angle) * 4.2);
+  rock.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+  scene.add(rock);
+}
+
+/* ---------- Lighthouse ---------- */
+
+const lighthouse = new THREE.Group();
+lighthouse.position.y = ISLAND_TOP;
+scene.add(lighthouse);
+
+const tower = shadowed(new THREE.Mesh(
+  new THREE.CylinderGeometry(1.4, 2.0, 9, 32),
+  new THREE.MeshStandardMaterial({
+    map: makeStripeTexture(), roughness: 0.75, metalness: 0.0
+  })
+));
+tower.position.y = 4.5;
+lighthouse.add(tower);
+
+const towerBase = shadowed(new THREE.Mesh(
+  new THREE.CylinderGeometry(2.3, 2.5, 0.35, 32), darkRockMaterial
+));
+towerBase.position.y = 0.18;
+lighthouse.add(towerBase);
+
+const door = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.25, 0.12), woodDarkMaterial));
+door.position.set(0, 0.68, 1.92);
+lighthouse.add(door);
+
+function addTowerWindow(y, angle) {
+  const radiusAtY = 2.0 - (y / 9) * 0.6;
+  const win = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.42, 0.62), windowGlassMaterial
+  );
+  win.position.set(Math.sin(angle) * (radiusAtY - 0.03), y, Math.cos(angle) * (radiusAtY - 0.03));
+  win.lookAt(Math.sin(angle) * (radiusAtY + 2), y, Math.cos(angle) * (radiusAtY + 2));
+  lighthouse.add(win);
+}
+addTowerWindow(2.6, 0.4);
+addTowerWindow(5.0, 2.4);
+addTowerWindow(7.4, 4.4);
+
+const gallery = shadowed(new THREE.Mesh(
+  new THREE.CylinderGeometry(1.9, 1.7, 0.35, 32), darkMetalMaterial
+));
+gallery.position.y = 9.15;
+lighthouse.add(gallery);
+
+const railing = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.045, 8, 40), darkMetalMaterial);
+railing.rotation.x = Math.PI / 2;
+railing.position.y = 9.7;
+lighthouse.add(railing);
+
+for (let i = 0; i < 12; i++) {
+  const angle = (i / 12) * Math.PI * 2;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.55, 6), darkMetalMaterial);
+  post.position.set(Math.cos(angle) * 1.75, 9.45, Math.sin(angle) * 1.75);
+  lighthouse.add(post);
+}
+
+const lampRoom = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.35, 1.35, 1.6, 24, 1, true), lampGlassMaterial
+);
+lampRoom.position.y = 10.1;
+lighthouse.add(lampRoom);
+
+for (const ringY of [9.35, 10.85]) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.38, 0.07, 8, 32), darkMetalMaterial);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = ringY;
+  lighthouse.add(ring);
+}
+
+const lighthouseRoof = shadowed(new THREE.Mesh(
+  new THREE.ConeGeometry(1.85, 1.25, 24), roofMaterial
+));
+lighthouseRoof.position.y = 11.5;
+lighthouse.add(lighthouseRoof);
+
+const finial = new THREE.Mesh(
+  new THREE.SphereGeometry(0.13, 12, 10),
+  new THREE.MeshStandardMaterial({ color: 0xffc94d, emissive: 0xffaa22, emissiveIntensity: 0.8, metalness: 0.7, roughness: 0.3 })
+);
+finial.position.y = 12.2;
+lighthouse.add(finial);
+
+/* Rotating light beam */
+const rotatingLight = new THREE.Group();
+rotatingLight.position.y = 10.1;
+lighthouse.add(rotatingLight);
+
+const outerBeamMaterial = new THREE.MeshBasicMaterial({
+  color: 0xffe28a, transparent: true, opacity: 0.24,
+  blending: THREE.AdditiveBlending, depthWrite: false,
+  side: THREE.DoubleSide, fog: false
+});
+const innerBeamMaterial = new THREE.MeshBasicMaterial({
+  color: 0xfff6c8, transparent: true, opacity: 0.36,
+  blending: THREE.AdditiveBlending, depthWrite: false,
+  side: THREE.DoubleSide, fog: false
+});
+
+function createBeam(material, radius) {
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(radius, 20, 32, 1, true), material);
+  beam.rotation.z = -Math.PI / 2;
+  beam.position.x = 10;
+  const opposite = beam.clone();
+  opposite.rotation.z = Math.PI / 2;
+  opposite.position.x = -10;
+  rotatingLight.add(beam, opposite);
+  return beam;
+}
+createBeam(outerBeamMaterial, 1.4);
+createBeam(innerBeamMaterial, 0.55);
+
+const lampLight = new THREE.PointLight(0xffc866, 45, 26, 1.8);
+rotatingLight.add(lampLight);
+
+const beamSpot = new THREE.SpotLight(0xffdd88, 420, 70, 0.28, 0.45, 1.2);
+beamSpot.target.position.set(20, -1, 0);
+rotatingLight.add(beamSpot, beamSpot.target);
+
+/* ---------- Keeper's Cottage ---------- */
+
+const cottage = new THREE.Group();
+cottage.position.set(-3.1, ISLAND_TOP, 2.2);
+cottage.rotation.y = -0.55;
+scene.add(cottage);
+
+const cottageWalls = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.8, 2.0), whiteMaterial));
+cottageWalls.position.y = 0.9;
+cottage.add(cottageWalls);
+
+const cottageRoof = shadowed(new THREE.Mesh(new THREE.ConeGeometry(2.35, 1.5, 4), roofMaterial));
+cottageRoof.rotation.y = Math.PI / 4;
+cottageRoof.position.y = 2.55;
+cottage.add(cottageRoof);
+
+const chimney = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.0, 0.35), darkRockMaterial));
+chimney.position.set(0.75, 3.0, -0.35);
+cottage.add(chimney);
+
+const cottageDoor = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.15, 0.1), woodDarkMaterial));
+cottageDoor.position.set(0, 0.58, 1.02);
+cottage.add(cottageDoor);
+
+function makeWindow(width, height) {
+  const group = new THREE.Group();
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 0.16, height + 0.16, 0.08), woodDarkMaterial);
+  group.add(frame);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(width, height), windowGlassMaterial);
+  glass.position.z = 0.05;
+  group.add(glass);
+  const mullionV = new THREE.Mesh(new THREE.BoxGeometry(0.05, height, 0.04), woodDarkMaterial);
+  mullionV.position.z = 0.07;
+  group.add(mullionV);
+  const mullionH = new THREE.Mesh(new THREE.BoxGeometry(width, 0.05, 0.04), woodDarkMaterial);
+  mullionH.position.z = 0.07;
+  group.add(mullionH);
+  return group;
+}
+
+const cottageWindowL = makeWindow(0.55, 0.65);
+cottageWindowL.position.set(-0.78, 1.05, 1.02);
+cottage.add(cottageWindowL);
+
+const cottageWindowR = makeWindow(0.55, 0.65);
+cottageWindowR.position.set(0.78, 1.05, 1.02);
+cottage.add(cottageWindowR);
+
+const cottageWindowSide = makeWindow(0.55, 0.65);
+cottageWindowSide.rotation.y = Math.PI / 2;
+cottageWindowSide.position.set(1.32, 1.05, 0);
+cottage.add(cottageWindowSide);
+
+const cottageLight = new THREE.PointLight(0xffa845, 15, 12, 1.7);
+cottageLight.position.set(0, 1.3, 1.7);
+cottage.add(cottageLight);
+
+/* ---------- Wooden Pier ---------- */
+
+const pier = new THREE.Group();
+scene.add(pier);
+
+for (let x = 4.8; x <= 11.9; x += 0.75) {
+  const plank = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.12, 2.2), woodMaterial));
+  plank.position.set(x, 1.25, 0);
+  pier.add(plank);
+}
+for (const sideZ of [-0.95, 0.95]) {
+  const beam = shadowed(new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.18, 0.18), woodDarkMaterial));
+  beam.position.set(8.3, 1.14, sideZ);
+  pier.add(beam);
+  for (let x = 5.0; x <= 11.2; x += 2.1) {
+    const post = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.3, 10), woodDarkMaterial));
+    post.position.set(x, 0.35, sideZ);
+    pier.add(post);
+  }
+}
+const pierEnd = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.14, 2.5), woodDarkMaterial));
+pierEnd.position.set(12.1, 1.25, 0);
+pier.add(pierEnd);
+
+/* ---------- Fishing Boat ---------- */
+
+const boat = new THREE.Group();
+scene.add(boat);
+
+const hullShape = new THREE.Shape();
+hullShape.moveTo(-1.8, 0);
+hullShape.lineTo(1.45, 0);
+hullShape.lineTo(1.95, 0.55);
+hullShape.lineTo(1.55, 0.78);
+hullShape.lineTo(-1.6, 0.78);
+hullShape.lineTo(-1.8, 0.35);
+hullShape.closePath();
+
+const hullGeometry = new THREE.ExtrudeGeometry(hullShape, {
+  depth: 1.3, steps: 1, bevelEnabled: true,
+  bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 2
+});
+hullGeometry.translate(0, 0, -0.65);
+
+const hull = shadowed(new THREE.Mesh(hullGeometry,
+  new THREE.MeshStandardMaterial({ color: 0x23406b, roughness: 0.7, metalness: 0.1 })
+));
+boat.add(hull);
+
+const deck = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.08, 1.35), woodMaterial);
+deck.position.set(-0.1, 0.82, 0);
+boat.add(deck);
+
+const cabin = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.62, 0.9), whiteMaterial));
+cabin.position.set(-0.45, 1.15, 0);
+boat.add(cabin);
+
+const cabinWindow = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.3), windowGlassMaterial);
+cabinWindow.position.set(-0.45, 1.2, 0.46);
+boat.add(cabinWindow);
+
+const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.5, 8), woodDarkMaterial);
+mast.position.set(0.7, 1.55, 0);
+boat.add(mast);
+
+const lantern = new THREE.Mesh(
+  new THREE.SphereGeometry(0.1, 12, 10), windowGlassMaterial
+);
+lantern.position.set(0.7, 2.32, 0);
+boat.add(lantern);
+
+for (let i = 0; i < 2; i++) {
+  const crate = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.4, 0.45), woodMaterial));
+  crate.position.set(-1.25, 1.05, i === 0 ? -0.35 : 0.35);
+  crate.rotation.y = (i - 0.5) * 0.3;
+  boat.add(crate);
+}
+
+boat.position.set(13.9, 0.15, 1.4);
+boat.rotation.y = -0.55;
+
+/* ---------- Seagulls (five circling gulls) ---------- */
+
+const gulls = [];
+const gullMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide
+});
+
+function createGull() {
+  const group = new THREE.Group();
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), gullMaterial);
+  body.scale.set(1.6, 0.62, 0.62);
+  group.add(body);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), gullMaterial);
+  head.position.set(0.45, 0.08, 0);
+  group.add(head);
+
+  const beak = new THREE.Mesh(
+    new THREE.ConeGeometry(0.06, 0.22, 10),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6 })
+  );
+  beak.rotation.z = -Math.PI / 2;
+  beak.position.set(0.62, 0.08, 0);
+  group.add(beak);
+
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.24), gullMaterial);
+  tail.position.set(-0.5, 0.04, 0);
+  group.add(tail);
+
+  const rightWingGeometry = new THREE.BoxGeometry(0.3, 0.04, 1.0);
+  rightWingGeometry.translate(0, 0, 0.5);
+  const rightWing = new THREE.Mesh(rightWingGeometry, gullMaterial);
+  group.add(rightWing);
+
+  const leftWingGeometry = new THREE.BoxGeometry(0.3, 0.04, 1.0);
+  leftWingGeometry.translate(0, 0, -0.5);
+  const leftWing = new THREE.Mesh(leftWingGeometry, gullMaterial);
+  group.add(leftWing);
+
+  return { group, rightWing, leftWing };
+}
+
+for (let i = 0; i < 5; i++) {
+  const gull = createGull();
+  const scale = 0.9 + Math.random() * 0.35;
+  gull.group.scale.setScalar(scale);
+  scene.add(gull.group);
+  gulls.push({
+    ...gull,
+    radius: 8 + Math.random() * 6,
+    speed: 0.22 + Math.random() * 0.18,
+    height: 11 + Math.random() * 4,
+    phase: (i / 5) * Math.PI * 2,
+    flapSpeed: 6 + Math.random() * 3
+  });
+}
+
+/* ---------- Clouds ---------- */
+
+const clouds = [];
+function createCloud(x, y, z, scale) {
+  const cloud = new THREE.Group();
+  const puffs = [
+    [0, 0, 0, 1.4], [-1.3, -0.1, 0.2, 1.0], [1.3, -0.1, -0.1, 1.05], [0.4, 0.35, 0, 0.9]
+  ];
+  for (const [px, py, pz, radius] of puffs) {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(radius, 16, 12), cloudMaterial);
+    puff.position.set(px, py, pz);
+    puff.scale.y = 0.45;
+    cloud.add(puff);
+  }
+  cloud.position.set(x, y, z);
+  cloud.scale.setScalar(scale);
+  scene.add(cloud);
+  clouds.push({ group: cloud, speed: 0.4 + Math.random() * 0.4 });
+}
+createCloud(-28, 22, -18, 1.6);
+createCloud(22, 25, -26, 2.0);
+createCloud(-8, 20, 30, 1.3);
+createCloud(34, 24, 12, 1.5);
+
+/* ---------- Time-of-Day Presets ---------- */
+
+const PRESETS = [
+  {
+    name: 'Afternoon',
+    sunDirection: new THREE.Vector3(0.55, 0.55, 0.35),
+    sunColor: new THREE.Color(0xffedd0), sunIntensity: 2.4,
+    hemiSky: new THREE.Color(0xbfe3ff), hemiGround: new THREE.Color(0x3a5a3a), hemiIntensity: 0.9,
+    topColor: new THREE.Color(0x2f8fd6), bottomColor: new THREE.Color(0xcfeeff),
+    fogColor: new THREE.Color(0xcfeeff),
+    deepColor: new THREE.Color(0x0d4d7d), shallowColor: new THREE.Color(0x2fa3bd),
+    beamOpacity: 0.08, lampIntensity: 12, starOpacity: 0, rainOpacity: 0, cloudOpacity: 0.9
+  },
+  {
+    name: 'Sunset',
+    sunDirection: new THREE.Vector3(-0.72, 0.16, 0.32),
+    sunColor: new THREE.Color(0xff8a3d), sunIntensity: 2.1,
+    hemiSky: new THREE.Color(0xffb37a), hemiGround: new THREE.Color(0x2a3550), hemiIntensity: 0.55,
+    topColor: new THREE.Color(0x2b3a6e), bottomColor: new THREE.Color(0xff9a4d),
+    fogColor: new THREE.Color(0xf08a52),
+    deepColor: new THREE.Color(0x1c315e), shallowColor: new THREE.Color(0x4a8aa8),
+    beamOpacity: 0.24, lampIntensity: 45, starOpacity: 0.25, rainOpacity: 0, cloudOpacity: 0.75
+  },
+  {
+    name: 'Stormy Night',
+    sunDirection: new THREE.Vector3(-0.35, 0.28, -0.45),
+    sunColor: new THREE.Color(0x8fb0d8), sunIntensity: 0.55,
+    hemiSky: new THREE.Color(0x2a3a55), hemiGround: new THREE.Color(0x0a1018), hemiIntensity: 0.35,
+    topColor: new THREE.Color(0x040814), bottomColor: new THREE.Color(0x162238),
+    fogColor: new THREE.Color(0x0e1626),
+    deepColor: new THREE.Color(0x04101d), shallowColor: new THREE.Color(0x14344e),
+    beamOpacity: 0.38, lampIntensity: 75, starOpacity: 1.0, rainOpacity: 0.65, cloudOpacity: 0.35
+  }
+];
+
+function clonePreset(preset) {
+  return {
+    sunDirection: preset.sunDirection.clone(),
+    sunColor: preset.sunColor.clone(), sunIntensity: preset.sunIntensity,
+    hemiSky: preset.hemiSky.clone(), hemiGround: preset.hemiGround.clone(),
+    hemiIntensity: preset.hemiIntensity,
+    topColor: preset.topColor.clone(), bottomColor: preset.bottomColor.clone(),
+    fogColor: preset.fogColor.clone(),
+    deepColor: preset.deepColor.clone(), shallowColor: preset.shallowColor.clone(),
+    beamOpacity: preset.beamOpacity, lampIntensity: preset.lampIntensity,
+    starOpacity: preset.starOpacity, rainOpacity: preset.rainOpacity,
+    cloudOpacity: preset.cloudOpacity
+  };
+}
+
+const currentState = clonePreset(PRESETS[1]);
+let targetPreset = PRESETS[1];
+
+function applyState() {
+  hemisphereLight.color.copy(currentState.hemiSky);
+  hemisphereLight.groundColor.copy(currentState.hemiGround);
+  hemisphereLight.intensity = currentState.hemiIntensity;
+
+  sunLight.color.copy(currentState.sunColor);
+  sunLight.intensity = currentState.sunIntensity;
+  sunLight.position.copy(currentState.sunDirection).multiplyScalar(45);
+  sunLight.target.position.set(0, 0, 0);
+
+  skyUniforms.uTopColor.value.copy(currentState.topColor);
+  skyUniforms.uBottomColor.value.copy(currentState.bottomColor);
+  skyUniforms.uSunDirection.value.copy(currentState.sunDirection);
+  skyUniforms.uSunColor.value.copy(currentState.sunColor);
+
+  oceanUniforms.uSunDirection.value.copy(currentState.sunDirection);
+  oceanUniforms.uSunColor.value.copy(currentState.sunColor);
+  oceanUniforms.uDeepColor.value.copy(currentState.deepColor);
+  oceanUniforms.uShallowColor.value.copy(currentState.shallowColor);
+  oceanUniforms.uSkyColor.value.copy(currentState.bottomColor);
+  oceanUniforms.uFogColor.value.copy(currentState.fogColor);
+
+  scene.fog.color.copy(currentState.fogColor);
+  scene.background.copy(currentState.fogColor);
+
+  sunMesh.position.copy(currentState.sunDirection).multiplyScalar(130);
+  sunMesh.material.color.copy(currentState.sunColor);
+  sunHalo.position.copy(sunMesh.position);
+  sunHalo.material.color.copy(currentState.sunColor);
+
+  stars.material.opacity = currentState.starOpacity;
+  rainMaterial.opacity = currentState.rainOpacity;
+  cloudMaterial.opacity = currentState.cloudOpacity;
+
+  outerBeamMaterial.opacity = currentState.beamOpacity;
+  innerBeamMaterial.opacity = Math.min(currentState.beamOpacity * 1.5, 0.55);
+  lampLight.intensity = currentState.lampIntensity;
+  cottageLight.intensity = 8 + currentState.lampIntensity * 0.15;
+}
+
+/* ---------- UI Wiring ---------- */
+
+const waveSlider = document.getElementById('wave-slider');
+const waveValue = document.getElementById('wave-value');
+const timeSlider = document.getElementById('time-slider');
+const timeValue = document.getElementById('time-value');
+const presetButtons = Array.from(document.querySelectorAll('.preset-btn'));
+const panel = document.getElementById('ui-panel');
+const showUiBtn = document.getElementById('show-ui-btn');
+
+waveSlider.addEventListener('input', () => {
+  const value = parseFloat(waveSlider.value);
+  oceanUniforms.uWaveIntensity.value = value;
+  waveValue.textContent = value.toFixed(2) + 'x';
+});
+
+function setPreset(index, updateSlider = true) {
+  targetPreset = PRESETS[index];
+  timeValue.textContent = targetPreset.name;
+  if (updateSlider) timeSlider.value = String(index);
+  presetButtons.forEach((button) => {
+    button.classList.toggle('active', parseInt(button.dataset.preset, 10) === index);
+  });
+}
+
+timeSlider.addEventListener('input', () => {
+  setPreset(parseInt(timeSlider.value, 10), false);
+});
+
+presetButtons.forEach((button) => {
+  button.addEventListener('click', () => {
+    setPreset(parseInt(button.dataset.preset, 10));
+  });
+});
+
+document.getElementById('autorotate-toggle').addEventListener('change', (event) => {
+  controls.autoRotate = event.target.checked;
+});
+
+document.getElementById('hide-ui-btn').addEventListener('click', () => {
+  panel.style.display = 'none';
+  showUiBtn.style.display = 'block';
+});
+
+showUiBtn.addEventListener('click', () => {
+  panel.style.display = 'block';
+  showUiBtn.style.display = 'none';
+});
+
+applyState();
+
+/* ---------- Animation Loop ---------- */
+
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const delta = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  oceanUniforms.uTime.value = t;
+
+  /* Smoothly ease the scene toward the selected time of day */
+  const k = 1 - Math.exp(-delta * 1.8);
+  currentState.sunDirection.lerp(targetPreset.sunDirection, k).normalize();
+  currentState.sunColor.lerp(targetPreset.sunColor, k);
+  currentState.sunIntensity += (targetPreset.sunIntensity - currentState.sunIntensity) * k;
+  currentState.hemiSky.lerp(targetPreset.hemiSky, k);
+  currentState.hemiGround.lerp(targetPreset.hemiGround, k);
+  currentState.hemiIntensity += (targetPreset.hemiIntensity - currentState.hemiIntensity) * k;
+  currentState.topColor.lerp(targetPreset.topColor, k);
+  currentState.bottomColor.lerp(targetPreset.bottomColor, k);
+  currentState.fogColor.lerp(targetPreset.fogColor, k);
+  currentState.deepColor.lerp(targetPreset.deepColor, k);
+  currentState.shallowColor.lerp(targetPreset.shallowColor, k);
+  currentState.beamOpacity += (targetPreset.beamOpacity - currentState.beamOpacity) * k;
+  currentState.lampIntensity += (targetPreset.lampIntensity - currentState.lampIntensity) * k;
+  currentState.starOpacity += (targetPreset.starOpacity - currentState.starOpacity) * k;
+  currentState.rainOpacity += (targetPreset.rainOpacity - currentState.rainOpacity) * k;
+  currentState.cloudOpacity += (targetPreset.cloudOpacity - currentState.cloudOpacity) * k;
+  applyState();
+
+  /* Lighthouse beam rotates continuously */
+  rotatingLight.rotation.y += delta * 0.65;
+
+  /* Boat bobs on the waves */
+  const waveAmount = 0.5 + oceanUniforms.uWaveIntensity.value * 0.7;
+  boat.position.y = 0.15 + Math.sin(t * 1.3) * 0.14 * waveAmount;
+  boat.rotation.z = Math.sin(t * 1.1 + 0.6) * 0.06 * waveAmount;
+  boat.rotation.x = Math.cos(t * 0.9) * 0.045 * waveAmount;
+
+  /* Seagulls circle overhead with flapping wings */
+  for (const gull of gulls) {
+    const angle = t * gull.speed + gull.phase;
+    const nextAngle = angle + 0.08;
+    const heightY = gull.height + Math.sin(t * 0.7 + gull.phase) * 0.4;
+    gull.group.position.set(
+      Math.cos(angle) * gull.radius, heightY, Math.sin(angle) * gull.radius
+    );
+    gull.group.lookAt(
+      Math.cos(nextAngle) * gull.radius, heightY, Math.sin(nextAngle) * gull.radius
+    );
+    const flap = Math.sin(t * gull.flapSpeed + gull.phase) * 0.65;
+    gull.rightWing.rotation.x = flap;
+    gull.leftWing.rotation.x = -flap;
+  }
+
+  /* Clouds drift slowly */
+  for (const cloud of clouds) {
+    cloud.group.position.x += delta * cloud.speed;
+    if (cloud.group.position.x > 65) cloud.group.position.x = -65;
+  }
+
+  /* Rain falls during the storm */
+  if (rainMaterial.opacity > 0.01) {
+    const positions = rainGeometry.attributes.position;
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      let y = positions.getY(i) - delta * 28;
+      if (y < 0) y = 30;
+      positions.setY(i, y);
+    }
+    positions.needsUpdate = true;
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+animate();
+
+/* ---------- Resize ---------- */
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+
+</body>
+</html>

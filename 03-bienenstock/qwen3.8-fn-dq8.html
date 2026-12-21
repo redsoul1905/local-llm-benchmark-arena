@@ -1,0 +1,1392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beehive · Living Simulation</title>
+<!--
+═══════════════════════════════════════════════════════════════════════════════
+ MODULLISTE (Schritt 0) — jede Funktion traegt ihren Modulnamen im Kommentar.
+───────────────────────────────────────────────────────────────────────────────
+ 1. hexGrid      — axial konntes Hex-Layout (max. 1200 Zellen) als feste
+                   Spiral-Liste, Bauzonen (Brut/Pollen/Lager), Wachstum;
+                   Datenbesitz: CELLS[], BUILT[], builtCount, nextGrowId.
+ 2. resourcePool — drei getrennte Pools (Nektar, Pollen, Wasser) als exakte
+                   Integer-Ledger in Milligramm (MU); Transfer-Funktionen
+                   fuer Sammeln, Verbrauch, Kuehlwasser, Bilanzformeln;
+                   Datenbesitz: R{nectar,pollen,water}, hiveWater, flowEMA.
+ 3. honeyChain   — die einzige Strasse zu Honig: Uebergabe -> Einlagerung als
+                   Nektar (~60 % Wasser) -> Faelcheln -> <20 % -> zuHonig()
+                   mit Provenienz-WAECHTER; Datenbesitz: Zellfelder
+                   (sugar, water, nectarPhase, assignedFanId),
+                   Zaehler R.honeyViolations, R.handoffs.
+ 4. broodCycle   — Ei 30 -> Larve 60 -> Puppe 120 Ticks; Larven brauchen
+                   JE DEN Tick Pollen+Nektar (+Wasser-Verduennung),
+                   Hunger-/Hitze-Tod mit Log-Eintrag; Datenbesitz:
+                   Brut-Zellfelder (age, starving, heatStress), Lege-Akku.
+ 5. beeAgents    — Bienen mit genau einer Rolle (Sammlerin/Brutpflege/
+                   Arbeiterin), altersabhaengiger Rollenwechsel,
+                   Flug-State-Machines, Landmarken-Routing, Uebergaben,
+                   Faelcheln, Bauen, Wasserholen, Sterblichkeit;
+                   Datenbesitz: bees[], nextBeeId.
+ 6. environment  — Wetter, Bluetenverfuegbarkeit, Stocktemperatur (Ziel
+                   35 °C, Wasser-Kuehlung ab 36 °C), Rauber-/Krankheits-
+                   druck, Stress-Test-Ueberschreibung; Datenbesitz: env{}.
+ 7. simLoop      — fixer Logik-Takt 10 Ticks/s (2x = 20 Ticks/s) als
+                   Accumulator, entkoppelt vom rAF-Render; Tick-Pipeline;
+                   Kollaps-Erkennung mit Ursachen-Ring; Datenbesitz:
+                   T{t,speed,paused,frames}, causes[], deathRing.
+ 8. renderer     — EIN Canvas 2D: Waben, Brut, Bienen, Layer (Pfade,
+                   Temperaturzonen, Ressourcenfluesse), Inspektor-Glow;
+                   Datenbesitz: canvas-Grossen, Landmarken-Pixel, Farbverlaeufe.
+ 9. ui           — Slider, Buttons, Layer-Toggles, Stats-Panel, Zell-
+                   Inspektor, Log, Stress-Report, Kollaps-Overlay,
+                   Reveal-Choreographie, Welt-Reset/Seed; Datenbesitz:
+                   DOM-Refs, uiSelId.
+10. selfCheck    — sechs echte Invarianten (Bilanz Toleranz 0, Honig-
+                   Provenienz, Brut-Zahlenvergleich, Agenten-Integritaet,
+                   Takt/Frames, UI-Bindung) als Pass/Fail-Tabelle mit
+                   Zahlen + Fail-Banner; Datenbesitz: checkResults[].
+═══════════════════════════════════════════════════════════════════════════════
+ Design decisions
+───────────────────────────────────────────────────────────────────────────────
+ 1. Festkomma statt Fliesskomma: alle Resource-Mengen sind ganzzahlige
+    Milligramm ("MU"). Einlagerung splittet Nektar durch Runden in Zucker und
+    Rest-Wasser (beides Integer), Verdunstung und Verbrauch ziehen ganze MU ab.
+    Damit ist Invariante 1 (Bilanz) mit TOLERANZ 0 pruefbar — mit floats
+    wuerde kumulierter Rundungsfehler die Gleichung nach Sekunden brechen.
+    Alternative verworfen: float + Epsilon — verschiebt den Fehler nur.
+ 2. Hex-Gitter als VORAB generierte, ring-sortierte Spiral-Liste (1200 feste
+    Koordinaten); Wachstum aktiviert nur die naechsten Eintraege. Alternative
+    (dynamisch Kanten-Zellen anbauen) verworfen: Zellkoordinaten, Zonen und
+    Pixel bleiben stabil, der Inspektor-Hittest bleibt ein linearer Scan, und
+    die Bau-Reihenfolge ist deterministisch reproduzierbar.
+ 3. Wassergehalt als zelleigene Masse: jede Nektar-/Honigzelle traegt
+    (sugar, water) in MU, Wassergehalt = water/(sugar+water). Faelcheln
+    entfernt pro Tick ein gerundetes Prozent des Zellwassers (witterungs-
+    abhaengig) und schreibt es nach R.nectar.evaporated — Verdunstung ist
+    also Teil der Bilanz, nicht ein unsichtbarer Faktor. "zuHonig()" ist die
+    EINZIGE Stelle, die Honig erzeugt, und prueft den nectarPhase-Flag:
+    Honig OHNE durchlaufene Nektarphase ist konstruktionsbedingt
+    ausgeschlossen, nicht nur getestet. Alternative (globaler Trocknungs-
+    wert pro Zelle ohne Massenbuchung) verworfen: ohne Wasser-Masse waere
+    die Bilanz-Invariante eine Luege.
+ 4. Pfadfindung ohne A*: das Wabenvolumen ist hindernisfrei, also genuegt
+    Landmarken-Routing — 6 feste Punkte (Eingang, Wartepfad, Lager, Brut-
+    zentrum, Blueetenfeld, Teich), Wege als kurze Punktfolgen; das
+    Pfad-Layer zeichnet exakt dieselben Landmarken-Kurven, die die Logik
+    fliegt (sichtbarer Pfad == tatsaechliche Route). Alternative A*/BFS
+    ueber 1200 Zellen x 400 Agenten verworfen: teuer, loest ein Problem,
+    das es im Stock nicht gibt.
+ 5. Takt/Render-Entkopplung mit Zwischenpositionen: die Logik laeuft in
+    einem fixen Accumulator (10 bzw. 20 Ticks/s), der rAF-Render (~60 fps)
+    interpoliert Bienen zwischen Logik-Snapshot (px,py) und Ziel (x,y).
+    "2x Speed" verdoppelt nur ticksPerSecond, nie Frames. Alternative
+    setInterval-Takt verworfen: driftet, drosselt in Hintergrund-Tabs und
+    macht die Frame-Messung von Invariante 5 unzuverlaessig.
+═══════════════════════════════════════════════════════════════════════════════
+-->
+<style>
+:root{
+  --wood0:#120b05; --wood1:#1d1208; --wood2:#271a0c;
+  --panel:#241a0e; --panel2:#2d2110; --line:#54401f; --line-soft:#3a2c15;
+  --wax:#ecd7a4; --wax-dim:#a98f60; --ink:#f4e6c3; --muted:#b09366;
+  --honey:#f6b51e; --honey-deep:#cf8a12; --amber:#c8811f;
+  --nectar:#e79a33; --pollen:#d96f1f; --water:#48a9cf; --brood:#f4ead0;
+  --pupa:#c98f4b; --alert:#e0492e; --good:#84b56b; --info:#7fd7e8;
+  --font-display:'Copperplate','Copperplate Gothic Bold','Big Caslon','Bodoni MT','Playfair Display',Georgia,serif;
+  --font-body:'Palatino Linotype','Book Antiqua',Palatino,Georgia,'Liberation Serif',serif;
+  --font-mono:'Cascadia Mono','JetBrains Mono','Fira Code',Consolas,'DejaVu Sans Mono',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:var(--font-body); color:var(--ink); background:var(--wood0);
+  background-image:
+    radial-gradient(1200px 700px at 18% -8%, rgba(120,74,20,.28), transparent 60%),
+    radial-gradient(1000px 800px at 92% 110%, rgba(86,48,12,.30), transparent 55%),
+    linear-gradient(160deg, #170e06 0%, #1d1208 45%, #140c05 100%);
+  overflow:hidden;
+}
+body::before{ /* geometrische Wabenstruktur als Hintergrundtiefe (inline-SVG, kein externes Asset) */
+  content:""; position:fixed; inset:0; pointer-events:none; opacity:.05;
+  background-image:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="56" height="96" viewBox="0 0 56 96"><path d="M28 0l24 14v28L28 56 4 42V14zM28 40l24 14v28L28 96 4 82V54z" fill="none" stroke="%23f6b51e" stroke-width="1.6"/></svg>');
+  background-size:56px 96px;
+}
+#app{display:grid; grid-template-rows:auto 1fr auto; height:100vh; gap:10px; padding:10px 14px 8px;}
+header{display:flex; align-items:baseline; gap:18px; padding:2px 4px; flex-wrap:wrap}
+h1{font-family:var(--font-display); font-weight:400; letter-spacing:.22em; text-transform:uppercase;
+   font-size:26px; color:var(--honey); text-shadow:0 2px 14px rgba(246,181,30,.25);}
+h1 small{color:var(--wax-dim); font-size:12px; letter-spacing:.3em}
+#clock{font-family:var(--font-mono); font-size:12px; color:var(--muted)}
+#clock b{color:var(--wax)}
+#stressBadge{display:none; font-family:var(--font-mono); font-size:11px; color:#ffd9c2;
+  background:linear-gradient(180deg,#7a2812,#5a1c0c); border:1px solid var(--alert);
+  padding:2px 9px; border-radius:99px; letter-spacing:.12em}
+#stressBadge.on{display:inline-block; animation:badgePulse 1.6s ease-in-out infinite}
+@keyframes badgePulse{50%{box-shadow:0 0 14px rgba(224,73,46,.55)}}
+main{display:grid; grid-template-columns:272px 1fr 330px; gap:10px; min-height:0}
+aside{display:flex; flex-direction:column; gap:10px; min-height:0; overflow:auto; scrollbar-width:thin; scrollbar-color:#4a3517 transparent}
+.panel{background:linear-gradient(180deg,var(--panel),var(--wood2)); border:1px solid var(--line);
+  border-radius:10px; padding:10px 12px; box-shadow:inset 0 1px 0 rgba(255,225,160,.06), 0 6px 18px rgba(0,0,0,.45);}
+.panel h2{font-family:var(--font-display); font-size:11.5px; font-weight:400; letter-spacing:.26em;
+  text-transform:uppercase; color:var(--wax-dim); border-bottom:1px solid var(--line-soft);
+  padding-bottom:6px; margin-bottom:8px}
+.rv{opacity:0; transform:translateY(16px); animation:rise .75s cubic-bezier(.16,.84,.44,1) forwards; animation-delay:var(--d,0s)}
+@keyframes rise{to{opacity:1; transform:none}}
+.sl{margin:9px 0 12px}
+.sl label{display:flex; justify-content:space-between; font-size:12.5px; color:var(--wax)}
+.sl output{font-family:var(--font-mono); color:var(--honey); font-size:12px}
+input[type=range]{width:100%; accent-color:var(--honey); height:22px; cursor:ew-resize; background:transparent}
+.btnrow{display:flex; gap:6px; flex-wrap:wrap; margin-top:6px}
+button{font-family:var(--font-display); font-size:11px; letter-spacing:.14em; text-transform:uppercase;
+  color:#2a1c08; background:linear-gradient(180deg,#f2c24f,#d9971d); border:1px solid #8a5f14;
+  border-radius:7px; padding:7px 10px; cursor:pointer; flex:1 1 auto;
+  box-shadow:0 2px 0 #7c530f, 0 5px 12px rgba(0,0,0,.4); transition:transform .08s, filter .15s;}
+button:hover{filter:brightness(1.08)} button:active{transform:translateY(1px); box-shadow:0 1px 0 #7c530f}
+button.ghost{background:linear-gradient(180deg,#3a2a14,#2c1f0e); color:var(--wax); border-color:var(--line); box-shadow:0 2px 0 #1c1206}
+button.danger{background:linear-gradient(180deg,#e0512f,#a92d12); color:#ffe9dd; border-color:#6f1c07; box-shadow:0 2px 0 #6f1c07}
+.toggles{display:flex; gap:6px; flex-wrap:wrap}
+.tog{font-family:var(--font-mono); font-size:10.5px; letter-spacing:.08em; padding:5px 9px; border-radius:99px;
+  border:1px solid var(--line); background:#1e1509; color:var(--muted); cursor:pointer; user-select:none}
+.tog.on{color:#1d1206; background:linear-gradient(180deg,#e9bd55,#c98f1c); border-color:#8a5f14}
+#stage{position:relative; min-width:0; min-height:0}
+canvas#view{position:absolute; inset:0; width:100%; height:100%; border-radius:12px;
+  border:1px solid var(--line); background:#0d0803;
+  box-shadow:0 0 0 1px rgba(0,0,0,.6), inset 0 0 60px rgba(0,0,0,.65), 0 14px 40px rgba(0,0,0,.5);
+  cursor:crosshair}
+#capWarn{position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:5;
+  font-family:var(--font-mono); font-size:11px; color:#ffdf9e; background:rgba(48,25,4,.88);
+  border:1px solid var(--amber); padding:4px 12px; border-radius:99px; display:none; white-space:nowrap}
+#capWarn.show{display:block}
+.stats{font-family:var(--font-mono); font-size:12px; line-height:1.75}
+.stats .k{color:var(--muted)} .stats .v{color:var(--wax)} .stats .hl{color:var(--honey)}
+.stats .roles span{margin-right:8px; white-space:nowrap}
+.stats .sec{margin-top:6px; padding-top:5px; border-top:1px dashed var(--line-soft)}
+.bar{height:5px; border-radius:3px; background:#1a1207; overflow:hidden; margin:1px 0 4px}
+.bar i{display:block; height:100%; background:linear-gradient(90deg,var(--honey-deep),var(--honey))}
+#inspector .row{display:flex; justify-content:space-between; gap:8px; font-family:var(--font-mono); font-size:11.5px; padding:1.5px 0}
+#inspector .row span:first-child{color:var(--muted); white-space:nowrap} #inspector .row span:last-child{color:var(--wax); text-align:right}
+#log{font-family:var(--font-mono); font-size:10.6px; line-height:1.6; max-height:170px; overflow:auto; color:var(--muted)}
+#log div{padding:1px 0; border-bottom:1px dotted #2c2010}
+#log .t{color:#6f5a35} #log .c{color:var(--alert)} #log .g{color:var(--good)} #log .i{color:var(--info)}
+#checkTable{width:100%; border-collapse:collapse; font-family:var(--font-mono); font-size:10.6px}
+#checkTable td{padding:3px 4px; border-bottom:1px solid #2c2010; vertical-align:top}
+#checkTable .st{font-weight:700; text-align:center; width:26px}
+#checkTable .ok{color:var(--good)} #checkTable .bad{color:#ff8d76}
+#checkTable .nm{color:var(--wax); white-space:nowrap} #checkTable .dt{color:var(--muted)}
+#failBanner{display:none; margin-top:8px; padding:7px 9px; border:1px solid var(--alert); border-radius:7px;
+  background:#3a1108; color:#ffd9ce; font-family:var(--font-mono); font-size:11px; line-height:1.5}
+#failBanner.show{display:block}
+.modal{position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:50;
+  background:radial-gradient(circle at 50% 40%, rgba(30,12,2,.72), rgba(6,3,1,.9))}
+.modal.show{display:flex}
+.card{max-width:560px; width:92%; max-height:82vh; overflow:auto; background:linear-gradient(180deg,#2a1c0c,#1a1106);
+  border:1px solid var(--line); border-radius:14px; padding:22px 24px; box-shadow:0 30px 80px rgba(0,0,0,.7)}
+.card h3{font-family:var(--font-display); font-weight:400; letter-spacing:.2em; text-transform:uppercase; color:var(--honey); font-size:17px; margin-bottom:10px}
+.card.dead h3{color:var(--alert)}
+.card p{font-size:13px; line-height:1.65; color:var(--wax)}
+.card ul{margin:8px 0 4px 18px; max-height:200px; overflow:auto} .card li{font-family:var(--font-mono); font-size:11px; color:var(--muted); padding:1px 0}
+.card .nums{font-family:var(--font-mono); font-size:12px; color:var(--wax); margin:10px 0; line-height:1.9}
+.card .nums b{color:var(--honey)}
+footer{font-family:var(--font-mono); font-size:10px; color:#6f5a35; text-align:center; letter-spacing:.1em; padding-bottom:2px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="rv" style="--d:.05s">
+    <h1>Beehive <small>· Colony Simulation</small></h1>
+    <div id="clock"></div>
+    <div id="stressBadge">STRESS TEST · 10% / 10% / 80%</div>
+  </header>
+  <main>
+    <aside>
+      <div class="panel rv" style="--d:.18s">
+        <h2>Controls</h2>
+        <div class="sl"><label>Colony Size <output id="outPop">150</output></label><input type="range" id="slPop" min="30" max="400" step="1" value="150"></div>
+        <div class="sl"><label>Resource Availability <output id="outRes">75%</output></label><input type="range" id="slRes" min="0" max="100" step="1" value="75"></div>
+        <div class="sl"><label>Weather Stability <output id="outWx">70%</output></label><input type="range" id="slWx" min="0" max="100" step="1" value="70"></div>
+        <div class="sl"><label>Disease Pressure <output id="outDis">15%</output></label><input type="range" id="slDis" min="0" max="100" step="1" value="15"></div>
+        <div class="btnrow">
+          <button id="btnPause">Pause</button>
+          <button id="btnSpeed" class="ghost">2× Speed</button>
+        </div>
+        <div class="btnrow">
+          <button id="btnReset" class="ghost">Reset</button>
+          <button id="btnStress" class="danger">Stress Test</button>
+        </div>
+      </div>
+      <div class="panel rv" style="--d:.32s">
+        <h2>Layers</h2>
+        <div class="toggles">
+          <span class="tog" id="tgPaths">Bee Paths</span>
+          <span class="tog" id="tgTemp">Temperature Zones</span>
+          <span class="tog" id="tgFlow">Resource Flows</span>
+        </div>
+      </div>
+      <div class="panel rv" style="--d:.46s">
+        <h2>Cell Inspector</h2>
+        <div id="inspector"><div class="row"><span>Cell</span><span>— click —</span></div></div>
+      </div>
+    </aside>
+    <section id="stage" class="rv" style="--d:.12s">
+      <canvas id="view"></canvas>
+      <div id="capWarn"></div>
+    </section>
+    <aside>
+      <div class="panel rv" style="--d:.25s">
+        <h2>Stats</h2>
+        <div id="stats" class="stats"></div>
+      </div>
+      <div class="panel rv" style="--d:.39s">
+        <h2>Events</h2>
+        <div id="log"></div>
+      </div>
+      <div class="panel rv" style="--d:.53s">
+        <h2>Status · Self-Check</h2>
+        <table id="checkTable"><tbody></tbody></table>
+        <div id="failBanner"></div>
+      </div>
+    </aside>
+  </main>
+  <footer>10 LOGIC TICKS/S · 1 TICK = 0.1 SIM DAY · SINGLE CANVAS · FIXED TICK, DECOUPLED RENDER</footer>
+</div>
+<div class="modal" id="modalCollapse"><div class="card dead">
+  <h3>Colony Collapsed</h3>
+  <p id="collapseWhy"></p>
+  <p style="margin-top:10px"><b style="color:var(--wax)">Causal Chain — Last 50 Ticks:</b></p>
+  <ul id="collapseChain"></ul>
+  <div class="nums" id="collapseNums"></div>
+  <div class="btnrow"><button id="btnCollapseReset">Restart</button></div>
+</div></div>
+<div class="modal" id="modalStress"><div class="card">
+  <h3>Stress Test · Report</h3>
+  <p>30 sim days under extreme conditions: weather stability 10%, flower availability 10%, disease pressure 80% — then restoring slider values.</p>
+  <div class="nums" id="stressNums"></div>
+  <div class="btnrow"><button id="btnStressClose">Close</button></div>
+</div></div>
+
+<script>
+'use strict';
+/* ═══════════════════════════════════════════════════════════════════════════
+   Konstanten — global lesend fuer alle Module
+   ═══════════════════════════════════════════════════════════════════════ */
+const MAX_CELLS = 1200, INIT_CELLS = 80;
+const POP_MIN = 30, POP_MAX = 400;
+const TICKS_PER_DAY = 10, TPS = 10;
+const EGG_T = 30, LARVA_T = 60, PUPA_T = 120;              /* Brutzyklus in Ticks */
+const CELL_CAP = 600;                                       /* MU Gesamtinhalt je Zelle */
+const NECTAR_CAP_MOIST = 0.20;                              /* <20 % Wasser -> Honig */
+const LARVA_FEED_N = 1, LARVA_FEED_P = 1;                   /* MU je Larve je Tick (Realismus: Larve ~2x Adultverbrauch) */
+const FAN_RATE = 0.024;                                     /* Wasseranteil/Faechler-Tick */
+const BUILD_COST = 200;                                     /* MU Honig je neuer Zelle */
+const CROP_N = 96, CROP_P = 48;                             /* Nurse-Vorrat im Honigmagen */
+const FEED_BATCH = 5;                                       /* Larven je Nurse und Tick */
+const STRESS_TICKS = 300;                                   /* 30 Sim-Tage */
+const STATE_NAMES = {empty:'empty',egg:'Egg',larva:'Larva',pupa:'Pupa',pollen:'Pollen',nectar:'Nectar',honey:'Honey (capped)'};
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   module: simLoop — Takt-Uhr, globale Behaelter, Ursachen-Ring
+   ═══════════════════════════════════════════════════════════════════════ */
+const T = { t:0, speed:1, paused:false, frames:0 };
+let causes = [];
+const flowEMA = { nectar:0, pollen:0, food:0, fan:0 };
+const deathRing = new Array(TICKS_PER_DAY*10).fill(0);
+let simState = {};
+let adultAcc = 0, lastTickCollected = 0, growthNotified = false, lastHOwarn = 0;
+/* [simLoop] Urheberschaft fuer die Ursachenkette */
+function pushCause(t, msg){ causes.push({t, msg}); if(causes.length>60) causes.shift(); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   module: hexGrid — Spiral-Layout, Zonen, Wachstum
+   ═══════════════════════════════════════════════════════════════════════ */
+let CELLS = [], BUILT = [], cellById = new Map(), builtCount = 0;
+/* [hexGrid] axial -> Pixel (flat-top) */
+function hexToPx(q, r, s){ return { x: 1.5*s*q, y: Math.sqrt(3)*s*(r + q/2) }; }
+/* [hexGrid] 1200 Zellen in disk-Foermiger Ring-Sweep-Reihenfolge -> Wachstum =
+   Liste von vorne aktivieren (Design decision 2) */
+function makeLayout(){
+  CELLS = []; const raw = [], MAXR = 20;
+  for(let x=-MAXR; x<=MAXR; x++)
+    for(let y=Math.max(-MAXR,-x-MAXR); y<=Math.min(MAXR,-x+MAXR); y++){
+      const z=-x-y, d=(Math.abs(x)+Math.abs(y)+Math.abs(z))/2;
+      const ang=Math.atan2(Math.sqrt(3)*(z+x/2), 1.5*x);
+      raw.push({q:x, r:z, d, ang});
+    }
+  raw.sort((a,b)=> a.d-b.d || a.ang-b.ang);
+  for(let i=0;i<MAX_CELLS && i<raw.length;i++){
+    const c=raw[i];
+    CELLS.push({ id:i, q:c.q, r:c.r, dist:c.d, built:false, state:'empty',
+      sugar:0, water:0, pollen:0, age:0, starving:0, heatStress:0,
+      nectarPhase:false, assignedFanId:null, x:0, y:0 });
+  }
+  cellById = new Map(CELLS.map(c=>[c.id,c]));
+}
+/* [hexGrid] Zonen: Brut innen (<=3), Pollenring (=4), Rest Lager (>=5) */
+function zoneOf(c){ return c.dist<=3 ? 'brood' : (c.dist===4 ? 'pollen' : 'storage'); }
+/* [hexGrid] BUILT-Cache nach jedem Strukturwechsel */
+function refreshBuilt(){ BUILT = CELLS.slice(0, builtCount); }
+/* [hexGrid] naechste zu bauende Zelle (nur Lagerzone) */
+function nextGrowId(){ for(let i=builtCount;i<MAX_CELLS;i++){ if(zoneOf(CELLS[i])==='storage') return i; } return -1; }
+/* [hexGrid] Bau: aktiviert Zellen bis Zielindex, Luecken schliessen */
+function growCell(){
+  const id = nextGrowId(); if(id<0) return false;
+  for(let i=0;i<=id;i++) CELLS[i].built = true;
+  builtCount = Math.max(builtCount, id+1);
+  refreshBuilt();
+  if(builtCount>=MAX_CELLS){ simState.capGrid=true;
+    if(!growthNotified){ logEvent('i','Comb grid: maximum 1200 cells reached — no further growth.'); growthNotified=true; pushCause(T.t,'Comb grid maximum 1200'); } }
+  else if(builtCount%40===0) logEvent('i','Comb growing: '+builtCount+' cells');
+  return true;
+}
+/* [hexGrid] Wachstum nur bei Volk + Vorrat */
+function growthPending(){
+  return !simState.collapsed && builtCount<MAX_CELLS && bees.length>=60 &&
+         (honeyStock()>=2200 || nectarCellStock()>=2200);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   module: resourcePool — drei Pools, Integer-Ledger in MU (mg)
+   Bilanzen gelten nur, wenn Materialausschliesslich ueber diese Funktionen
+   die Seiten wechselt.
+   ═══════════════════════════════════════════════════════════════════════ */
+const R = {
+  nectar:{ collected:0, consumed:0, evaporated:0, lost:0 },
+  pollen:{ collected:0, consumed:0, lost:0 },
+  water: { collected:0, used:0 },
+  honeyViolations:0, handoffs:0, feedings:0, adultEaten:0, buildSpent:0
+};
+const hiveWater = { pool:0 };
+/* [resourcePool] Nektar laden (einzige 'collected'-Quelle fuer Nektar) */
+function collectNectar(bee, mu){ R.nectar.collected += mu; bee.carryN += mu; lastTickCollected += mu; }
+/* [resourcePool] Pollen laden — eigener Pool, wird NIE Honig */
+function collectPollen(bee, mu){ R.pollen.collected += mu; bee.carryP += mu; }
+/* [resourcePool] Wasser holen (Kuehlung + Futter-Verdueunnung) */
+function collectWater(bee, mu){ R.water.collected += mu; bee.carryW += mu; }
+function deliverWater(bee){ hiveWater.pool += bee.carryW; bee.carryW = 0; }
+function useWater(mu){ const t=Math.min(mu, hiveWater.pool); hiveWater.pool-=t; R.water.used+=t; return t; }
+/* [honeyChain] Schritt 2: Uebergabe Sammlerin -> Stockbiene (Transit bleibt Transit) */
+function handoff(from, to){
+  if(from.carryN>0){ to.carryN += from.carryN; from.carryN = 0; }
+  if(from.carryP>0){ to.carryP += from.carryP; from.carryP = 0; }
+  R.handoffs++;
+}
+/* [honeyChain] Schritt 3: Einlagerung als Nektar mit ~60 % Wasser.
+   Integer-Split durch Runden (Design decision 1). Rest bleibt im Transit. */
+function depositNectar(bee, cell){
+  if(cell.state==='honey'||cell.state==='egg'||cell.state==='larva'||cell.state==='pupa') return bee.carryN;  /* gedeckelte/verbruetete Zellen nehmen nichts auf */
+  const room = CELL_CAP - (cell.sugar + cell.water);
+  const take = Math.min(bee.carryN, room);
+  if(take>0){
+    const ds = Math.round(take*2/5);
+    cell.sugar += ds; cell.water += take - ds;
+    cell.state = 'nectar'; cell.age = 0; cell.nectarPhase = true;   /* PROVENIENZ */
+    bee.carryN -= take;
+    flowEMA.nectar = flowEMA.nectar*0.9 + take*0.1;
+  }
+  return bee.carryN;
+}
+/* [resourcePool] Pollen einlagern (eigener Zelltyp) */
+function depositPollen(bee, cell){
+  if(cell.state!=='pollen' && cell.state!=='empty') return;   /* Pollen nur in Pollen-/leere Zellen */
+  const take = Math.min(bee.carryP, CELL_CAP - cell.pollen);
+  if(take>0){
+    cell.pollen += take; bee.carryP -= take;
+    if(cell.state==='empty'){ cell.state='pollen'; cell.age=0; }
+    flowEMA.pollen = flowEMA.pollen*0.9 + take*0.1;
+  }
+}
+/* [resourcePool/hexGrid] Zelle proportional entleeren — integer-exakt */
+function removeFromCell(cell, t){
+  if(cell.state==='pollen'){ const take=Math.min(cell.pollen,t); cell.pollen-=take;
+    if(cell.pollen===0){ cell.state='empty'; cell.age=0; } return take; }
+  const tot = cell.sugar + cell.water; if(!tot) return 0;
+  const take = Math.min(tot, t);
+  const ds = Math.min(cell.sugar, Math.round(take*cell.sugar/tot));
+  cell.sugar -= ds; cell.water -= (take - ds);
+  if(cell.sugar===0 && cell.water===0){ cell.state='empty'; cell.age=0; cell.nectarPhase=false; }
+  return take;
+}
+/* [resourcePool] Larvenfuttersaft: Nektar ZELLEN (nicht Honig) — Spec-treu */
+function consumeNectarFromCells(amount){
+  let left = amount;
+  for(const c of BUILT){ if(c.state!=='nectar'||c.sugar+c.water===0) continue;
+    const t=removeFromCell(c,left); left-=t; R.nectar.consumed+=t; if(left===0) break; }
+  return amount-left;
+}
+/* [resourcePool] Erwachsene/Bau essen Honig (= getrockneter Nektar, gleiche
+   Bilanzzeile 'consumed'); Notnahrung: offenen Nektar */
+function consumeHoneyFromCells(amount){
+  let left = amount;
+  for(const c of BUILT){ if(c.state!=='honey') continue;
+    const t=removeFromCell(c,left); left-=t; R.nectar.consumed+=t; if(left===0) return amount; }
+  for(const c of BUILT){ if(c.state!=='nectar') continue;
+    const t=removeFromCell(c,left); left-=t; R.nectar.consumed+=t; if(left===0) break; }
+  return amount-left;
+}
+/* [resourcePool] Pollenverbrauch (Larvenfutter) */
+function consumePollenFromCells(amount){
+  let left = amount;
+  for(const c of BUILT){ if(c.state!=='pollen'||c.pollen===0) continue;
+    const t=removeFromCell(c,left); left-=t; R.pollen.consumed+=t; if(left===0) break; }
+  return amount-left;
+}
+/* [resourcePool] Vorraete */
+function honeyStock(){ let s=0; for(const c of BUILT) if(c.state==='honey') s+=c.sugar+c.water; return s; }
+function nectarCellStock(){ let s=0; for(const c of BUILT) if(c.state==='nectar') s+=c.sugar+c.water; return s; }
+function pollenCellStock(){ let s=0; for(const c of BUILT) if(c.state==='pollen') s+=c.pollen; return s; }
+function cellNectarTotal(){ let s=0; for(const c of BUILT) if(c.state==='nectar'||c.state==='honey') s+=c.sugar+c.water; return s; }
+function carrySum(k){ let s=0; for(const b of bees) s+=b[k]; return s; }
+/* [resourcePool] BILANZEN mit Toleranz 0:
+   gesammelt == Zellen + verbraucht + verdunstet + verloren + Transit */
+function nectarBalance(){
+  const trans = carrySum('carryN') + carrySum('cropN');
+  const lhs=R.nectar.collected;
+  const rhs=cellNectarTotal()+R.nectar.consumed+R.nectar.evaporated+R.nectar.lost+trans;
+  return { lhs, rhs, cells:cellNectarTotal(), consumed:R.nectar.consumed, evap:R.nectar.evaporated, lost:R.nectar.lost, trans };
+}
+function pollenBalance(){
+  const trans = carrySum('carryP') + carrySum('cropP');
+  return { lhs:R.pollen.collected, rhs:pollenCellStock()+R.pollen.consumed+R.pollen.lost+trans };
+}
+function waterBalance(){ return { lhs:R.water.collected, rhs:hiveWater.pool+R.water.used+carrySum('carryW') }; }
+/* [resourcePool] leere Nektarschalen zurueck ins Raster (Null-Masse -> bilanzneutral) */
+function janitorCells(){
+  for(const c of BUILT){
+    if(c.state!=='nectar' || c.sugar+c.water>0) continue;
+    c.state='empty'; c.nectarPhase=false;
+    if(c.assignedFanId!=null){ const b=beeById(c.assignedFanId);
+      if(b&&b.fanId===c.id){ b.action='none'; b.fanId=null; } c.assignedFanId=null; }
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   module: honeyChain — Faelcheln + WAECHTER fuer den Honig-Uebergang
+   ═══════════════════════════════════════════════════════════════════════ */
+/* [honeyChain] Schritt 4: Faelcheln senkt Wasser iber mehrere Ticks */
+function fanCell(cell){
+  if(cell.state!=='nectar') return 0;
+  const f = FAN_RATE * (env.weatherGood?1.3:0.7) * (0.75+0.5*env.stab);
+  let dw = Math.min(cell.water, Math.max(1, Math.round(cell.water*f)));
+  cell.water -= dw; R.nectar.evaporated += dw;
+  flowEMA.fan = flowEMA.fan*0.9 + dw*0.1;
+  const tot = cell.sugar+cell.water;
+  if(tot>0 && cell.water/tot < NECTAR_CAP_MOIST) toHoney(cell);   /* Schritt 5 */
+  return dw;
+}
+/* [honeyChain] Schritt 5 — der WAECHTER: Honig NUR aus Zelle mit Nektarphase */
+function toHoney(cell){
+  if(cell.state!=='nectar' || !cell.nectarPhase){ R.honeyViolations++; return; }
+  cell.state = 'honey';
+  if(cell.assignedFanId!=null){ const b=beeById(cell.assignedFanId); if(b){ b.action='none'; b.fanId=null; } cell.assignedFanId=null; }
+}
+/* [honeyChain] Probe fuer Invariante 2 */
+function honeyProvenance(){
+  let bad=0, tot=0;
+  for(const c of BUILT){ if(c.state==='honey'){ tot++; if(!c.nectarPhase) bad++; } }
+  return { violations:R.honeyViolations + bad, honeyCells:tot };
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   module: broodCycle — Ei->Larve->Puppe->Biene, Fuetterung, Verluste
+   ═══════════════════════════════════════════════════════════════════════ */
+let layAcc = 0;
+/* [broodCycle] alle Brut-Zellen */
+function broodCells(){ const a=[]; for(const c of BUILT){ const s=c.state; if(s==='egg'||s==='larva'||s==='pupa') a.push(c); } return a; }
+/* [broodCycle] Koenigin legt bei Zielbedarf + Raum + Futter + Temperatur */
+function tickQueen(){
+  if(simState.collapsed) return;
+  if(bees.length>=POP_MAX){ simState.capPop=true; return; }
+  const need = env.targetPop - bees.length;          /* Slider = Zielbestand an adulten Bienen */
+  if(need<=0) return;
+  if(honeyStock()+nectarCellStock() < bees.length*10) return;  /* < 1 Tag Vorrat: keine Eiablage */
+  const t=env.broodTemp; if(t<30||t>37) return;
+  /* Larvenkapaz an Nektarsatz koppeln: jede Amme + Reserve, hart bei 45 —
+     sonst uebersteigt der Larvenbedarf (1 MU/Tick je Larve) den Sammelertrag */
+  let larvae=0, nurses=0;
+  for(const c of BUILT) if(c.state==='larva') larvae++;
+  for(const b of bees) if(b.role==='nurse') nurses++;
+  if(larvae > Math.min(30, nurses+8)) return;
+  layAcc += Math.min(0.2+need*0.01, 3);
+  while(layAcc>=1){
+    let cell=null; for(const c of BUILT){ if(zoneOf(c)==='brood'&&c.state==='empty'){ cell=c; break; } }
+    if(!cell) break;
+    cell.state='egg'; cell.age=0; cell.starving=0; cell.heatStress=0; cell.nectarPhase=false;
+    layAcc-=1;
+  }
+}
+/* [broodCycle] Nurse fuettert aus ihrem Crop (Honigmagen) bis zu FEED_BATCH
+   unbesorgte Larven im Brutnest — Fuetterung ist damit vom Ressourcen-HOLZYGANG
+   entkoppelt (real: Ammen tragen Vorrat im Magen und fuettern sekuendlich) */
+function feedFromCrop(b){
+  let fed=0;
+  for(const c of BUILT){
+    if(c.state!=='larva'||c.fedTick===T.t) continue;
+    if(b.cropN<LARVA_FEED_N||b.cropP<LARVA_FEED_P) break;
+    b.cropN-=LARVA_FEED_N; b.cropP-=LARVA_FEED_P;
+    R.nectar.consumed+=LARVA_FEED_N; R.pollen.consumed+=LARVA_FEED_P;
+    if(hiveWater.pool>0) useWater(1);                    /* Verdueunnung des Futters */
+    c.fedTick=T.t; c.starving=0; R.feedings++; fed++;
+    flowEMA.food = flowEMA.food*0.9 + (LARVA_FEED_N+LARVA_FEED_P)*0.1;
+    if(fed>=FEED_BATCH) break;
+  }
+  return fed;
+}
+/* [broodCycle] Achsial-Distanz zweier Zellen */
+function cellDist(a,b){ return (Math.abs(a.q-b.q)+Math.abs(a.r-b.r)+Math.abs((a.q+a.r)-(b.q+b.r)))/2; }
+/* [broodCycle] Altern + Uebergaenge + verhungern/verdampfen (nach Bienen-Tick) */
+function ageAndAdvanceBrood(){
+  const t = env.broodTemp;
+  for(const c of BUILT){
+    const s=c.state; if(s!=='egg'&&s!=='larva'&&s!=='pupa') continue;
+    c.age += (t>=33&&t<=36)?1:0.5;                     /* Abweichung bremst */
+    if(s==='larva'){
+      if(c.fedTick!==T.t){ c.starving++;
+        if(c.starving===12) logEvent('c','Larva in cell '+c.id+' undernourished (pollen/nectar)'); }
+      if(c.starving>=24){ killBrood(c,'starved'); continue; }
+    }
+    if(s!=='larva' && (t<31.5||t>36.8)){
+      c.heatStress++; if(c.heatStress>35){ killBrood(c,'temperature extremes'); continue; }
+    }
+    if(s==='egg' && c.age>=EGG_T){ c.state='larva'; c.age=0; c.starving=0; }
+    else if(s==='larva' && c.age>=LARVA_T){ c.state='pupa'; c.age=0; }
+    else if(s==='pupa' && c.age>=PUPA_T){
+      c.state='empty'; c.age=0;
+      if(bees.length<POP_MAX){ const b=makeBee(0); b.role='nurse'; hiveSpot(b, landmark('wait')); bees.push(b); }
+      else simState.capPop=true;
+    }
+  }
+}
+function killBrood(c, why){
+  c.state='empty'; c.age=0; c.starving=0; c.heatStress=0;
+  simState.broodDeaths++;
+  if(simState.broodDeaths%10===1) logEvent('c','Brood loss ('+why+') — latest cell '+c.id);
+  pushCause(T.t,'Brood died ('+why+') cell '+c.id);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   module: beeAgents — Rollen, State-Machines, Landmarken-Routing
+   ═══════════════════════════════════════════════════════════════════════ */
+let bees = [], nextBeeId = 1;
+function beeById(id){ return bees.find(b=>b.id===id); }
+/* [beeAgents] Rollenwechsel strikt altersabhaengig: <17 Nurse, <24 Arb, Rest
+   Sammlerin. Die Phasenlaengen sind auf den steady-state Pflege-/Erntebedarf
+   calibriert (See-Modell: Nurse-Anteil traegt ~2 Larven je Amme). */
+function roleForAge(ageT){ return ageT<170 ? 'nurse' : (ageT<240 ? 'worker' : 'forager'); }
+/* [beeAgents] Biene mit GENAU einer Rolle */
+function makeBee(ageDays){
+  const ageT = Math.round(ageDays*10);
+  return { id:nextBeeId++, role:roleForAge(ageT), age:ageT, life:(400+Math.random()*160),
+    x:0, y:0, px:0, py:0, route:[], ri:0, spd:6, state:'rest', action:'none',
+    dwell:0, waited:0, carryN:0, carryP:0, carryW:0, cropN:0, cropP:0, cargo:'nectar',
+    targetCellId:null, foodNId:null, foodPId:null, fanId:null, wanderN:0 };
+}
+/* [beeAgents] Landmarken in Wabenkoordinaten (s. renderer.land); Routing =
+   kurze Punktfolgen ueber Landmarken, kein A* (Design decision 4) */
+function landmark(id){ return RENDER.land[id] || {x:0,y:0}; }
+function routeTo(b, pts, dist){ b.route=pts; b.ri=1; b.spd=Math.max(4, Math.ceil(dist/9)); }
+function hiveSpot(b, base){ b.x=base.x+(Math.random()*16-8); b.y=base.y+(Math.random()*16-8); }
+function advanceRoute(b){
+  if(b.ri>=b.route.length) return;
+  const p=b.route[b.ri]; const dx=p.x-b.x, dy=p.y-b.y, d=Math.hypot(dx,dy);
+  if(d<=b.spd){ b.x=p.x; b.y=p.y; b.ri++; } else { b.x+=dx/d*b.spd; b.y+=dy/d*b.spd; }
+}
+function advanceRouteTo(b,c){ routeTo(b,[{x:b.x,y:b.y},{x:c.x,y:c.y}], Math.hypot(c.x-b.x,c.y-b.y)); }
+function dist2(b,c){ const dx=b.x-c.x, dy=b.y-c.y; return dx*dx+dy*dy; }
+/* [beeAgents] Nektar-Abgabe: vollste Zelle mit echtem Restraum (>=60 MU),
+   sonst freie Lagerzelle — ohne Restraum-Schwelle würden 2-MU-Tröpfchen
+   die Trägerinnen auf Dauer binden. */
+function nectarDropCell(){
+  let best=null, bs=-1;
+  for(const c of BUILT) if(c.state==='nectar'){ const tot=c.sugar+c.water;
+    if(tot<=CELL_CAP-60 && tot>bs){ bs=tot; best=c; } }
+  if(best && Math.random()<0.9) return best;
+  return emptyCellIn(['storage']) || emptyCellIn(['pollen']);
+}
+function pollenDropCell(){
+  let best=null, bs=-1;
+  for(const c of BUILT) if(c.state==='pollen'){ const t=c.pollen; if(t<=CELL_CAP-60 && t>bs){ bs=t; best=c; } }
+  if(best && Math.random()<0.85) return best;
+  return emptyCellIn(['pollen']) || emptyCellIn(['storage']);
+}
+function emptyCellIn(zones){
+  const pool=[]; for(const c of BUILT) if(c.state==='empty'&&zones.includes(zoneOf(c))) pool.push(c);
+  if(!pool.length) return null;
+  return pool[(Math.random()*pool.length)|0];
+}
+/* [beeAgents] Sammlerin: raus -> sammeln -> heim -> Uebergabe (Honigkette 1+2) */
+function tickForager(b){
+  if(b.state==='rest'||b.state==='restWait'){
+    if(b.carryN===0 && b.carryP===0 && b.state==='rest' && env.weatherGood && env.flowers>0.02){
+      const pollenNeed = pollenCellStock() < 9000;
+      b.cargo = (pollenNeed && Math.random()<0.45) || Math.random()<0.18 ? 'pollen' : 'nectar';
+      b.state='flyOut';
+      routeTo(b, [{x:b.x,y:b.y}, landmark('wait'), landmark('entrance'), landmark('flower')], 640);
+    }
+    if(b.carryN>0||b.carryP>0){                         /* warten auf Stockbiene */
+      /* Uebergabe nur an freie Arbeiterinnen (nie Faelchel/Bauer): Ammen
+         bleiben auf der Brut — sie wurden sonst als Taetraqegeber abgezogen
+         und die Larben verhungerten. Nach kurzem Warten liefert die
+         Sammlerin selbst ab, sonst blockiert ein Andrang die Honigkette. */
+      const h=bees.find(o=>o.role!=='forager'&&o.action==='none'&&o.state==='rest'&&o.carryN===0&&o.carryP===0&&o.carryW===0);
+      if(h){ handoff(b,h); h.state='carryToCell'; b.state='rest'; b.waited=0; }
+      else if(b.waited>=12){ b.state='carryToCell'; b.targetCellId=null; b.waited=0; }
+      else { b.state='restWait'; b.waited++;
+        if(b.waited===60 && T.t-lastHOwarn>80){ pushCause(T.t,'Handoff bottleneck: no house bee available'); lastHOwarn=T.t; } }
+    }
+    return;
+  }
+  if(b.state==='flyOut'||b.state==='flyHome'){ advanceRoute(b);
+    if(b.state==='flyOut'&&b.ri>=b.route.length){ b.state='collect'; b.dwell=4;
+      const f=landmark('flower'); b.x=f.x+(Math.random()*70-35); b.y=f.y+(Math.random()*46-23); }
+    if(b.state==='flyHome'&&b.ri>=b.route.length){ b.state=(b.carryN>0||b.carryP>0)?'restWait':'rest'; }
+    return;
+  }
+  if(b.state==='collect'){
+    b.dwell--;
+    if(b.dwell<=0 || !env.weatherGood){                /* Unwetter: frueher heim */
+      const yld=Math.round((6+22*env.flowers)*(env.weatherGood?1:0.3));
+      if(b.cargo==='nectar') collectNectar(b,yld); else collectPollen(b,yld);
+      b.state='flyHome';
+      routeTo(b,[{x:b.x,y:b.y}, landmark('entrance'), landmark('wait')],640);
+    }
+    return;
+  }
+}
+/* [beeAgents] Stockbiene: Ablage, Faelcheln, Bau, Wasser */
+function tickHouseBee(b){
+  if(b.state==='carryToCell'){
+    if(!b.targetCellId || !(c=>c&&c.built)(cellById.get(b.targetCellId))){ b.targetCellId=null; }
+    if(b.targetCellId==null){
+      /* Vorratssack (Crop) einer Ex-Amme ebenfalls entladen — sonst wandert
+        Transit durchs Volk, bis nur noch der Todestfall ihn verbucht */
+      if(b.carryN===0 && b.cropN>0){ b.carryN=b.cropN; b.cropN=0; }
+      else if(b.carryN===0 && b.carryP===0 && b.cropP>0){ b.carryP=b.cropP; b.cropP=0; }
+      const c = b.carryN>0 ? nectarDropCell() : pollenDropCell();
+      if(!c){ b.state='rest'; return; }                 /* kein Platz: frei, spaeter erneut */
+      b.targetCellId=c.id; advanceRouteTo(b,c);
+    }
+    const c=cellById.get(b.targetCellId);
+    if(!c){ b.targetCellId=null; b.state='rest'; return; }
+    if(dist2(b,c)<4){
+      const before=b.carryN+b.carryP;
+      if(b.carryN>0) depositNectar(b,c); else depositPollen(b,c);
+      if(b.carryN===0 && b.carryP===0){ b.state='rest'; b.targetCellId=null; }
+      else if(b.carryN+b.carryP===before){ b.targetCellId=null; b.state='rest'; } /* Zelle dicht: neu versuchen */
+      else b.targetCellId=null;                          /* Rest -> naechste Zelle */
+    } else { if(b.ri>=b.route.length) advanceRouteTo(b,c); advanceRoute(b); }
+    return;
+  }
+  if(b.action==='fan'){
+    const c=cellById.get(b.fanId);
+    if(!c||c.state!=='nectar'){ b.action='none'; b.fanId=null; if(c&&c.assignedFanId===b.id) c.assignedFanId=null; }
+    else fanCell(c);
+    return;
+  }
+  if(b.action==='build'){
+    const c=cellById.get(b.targetCellId);
+    if(!c){ b.action='none'; return; }
+    if(dist2(b,c)<4){
+      if(consumeHoneyFromCells(BUILD_COST)===BUILD_COST){ R.buildSpent+=BUILD_COST; growCell(); }
+      b.action='none'; b.targetCellId=null;
+    } else { if(b.ri>=b.route.length) advanceRouteTo(b,c); advanceRoute(b); }
+    return;
+  }
+  if(b.action==='water'){
+    if(b.state==='rest'){ b.state='goPond'; routeTo(b,[{x:b.x,y:b.y},landmark('entrance'),landmark('pond')],560); return; }
+    if(b.state==='goPond'){ advanceRoute(b); if(b.ri>=b.route.length){ collectWater(b,40); b.state='goHomeW'; routeTo(b,[{x:b.x,y:b.y},landmark('wait')],560); } return; }
+    if(b.state==='goHomeW'){ advanceRoute(b); if(b.ri>=b.route.length){ deliverWater(b); b.action='none'; } return; }
+    return;
+  }
+}
+/* [beeAgents] Brutpflege: Zyklus Vorrat-HOLZYNG (Nektarzelle -> Pollenzelle ->
+   Brutnest) mit Crop; im Nest wird JEDES Tick aus dem Crop gefuettert */
+function tickNurse(b){
+  if(b.state==='forageN'||b.state==='forageP'||b.state==='backBrood'){
+    advanceRoute(b);
+    if(b.ri>=b.route.length){
+      if(b.state==='forageN'){
+        const c=cellById.get(b.foodNId);
+        if(c&&c.state==='nectar'&&c.sugar+c.water>0)
+          b.cropN += removeFromCell(c, Math.min(CROP_N-b.cropN, c.sugar+c.water));
+        b.foodNId=null;
+        let p=null; for(const x of BUILT) if(x.state==='pollen'&&x.pollen>0){ p=x; break; }
+        if(p&&b.cropP<CROP_P){ b.foodPId=p.id; b.state='forageP'; routeTo(b,[{x:b.x,y:b.y},p],Math.hypot(p.x-b.x,p.y-b.y)); }
+        else { b.state='backBrood'; const l=landmark('brood'); routeTo(b,[{x:b.x,y:b.y},{x:l.x+(Math.random()*30-15),y:l.y+(Math.random()*30-15)}],40); }
+      } else if(b.state==='forageP'){
+        const c=cellById.get(b.foodPId);
+        if(c&&c.state==='pollen'&&c.pollen>0)
+          b.cropP += removeFromCell(c, Math.min(CROP_P-b.cropP, c.pollen));
+        b.foodPId=null; b.state='backBrood';
+        const l=landmark('brood'); routeTo(b,[{x:b.x,y:b.y},{x:l.x+(Math.random()*30-15),y:l.y+(Math.random()*30-15)}],40);
+      } else b.state='feed';
+    }
+    return;
+  }
+  /* 'rest' | 'feed': fuettern oder Nachschub holen */
+  const needsN = b.cropN < LARVA_FEED_N, needsP = b.cropP < LARVA_FEED_P;
+  if(needsN || needsP){
+    let c=null;
+    if(needsN){ for(const x of BUILT) if(x.state==='nectar'&&x.sugar+x.water>0){ c=x; break; }
+      if(c){ b.foodNId=c.id; b.state='forageN'; routeTo(b,[{x:b.x,y:b.y},c],Math.hypot(c.x-b.x,c.y-b.y)); return; } }
+    else { for(const x of BUILT) if(x.state==='pollen'&&x.pollen>0){ c=x; break; }
+      if(c){ b.foodPId=c.id; b.state='forageP'; routeTo(b,[{x:b.x,y:b.y},c],Math.hypot(c.x-b.x,c.y-b.y)); return; } }
+    if(!c && b.state!=='backBrood'){ b.state='backBrood';
+      const l=landmark('brood'); routeTo(b,[{x:b.x,y:b.y},l],40); }
+    return;
+  }
+  feedFromCrop(b);
+  b.wanderN--;
+  if(b.wanderN<=0){ b.wanderN=3+((Math.random()*5)|0);
+    const pool=BUILT.filter(c=>zoneOf(c)==='brood');
+    if(pool.length) advanceRouteTo(b, pool[(Math.random()*pool.length)|0]); }
+}
+/* [beeAgents] Rollenwechsel: Faelchler losloesen, Flugzustand zuruecksetzen.
+   Eine Ladung bleibt auf der Biene (Transit bleibt Transit) und wird in der
+   neuen Rolle per Uebergabe entladen — kein Buchungsverlust. */
+function onRoleChange(b){
+  if(b.fanId!=null){ const c=cellById.get(b.fanId); if(c&&c.assignedFanId===b.id) c.assignedFanId=null; b.fanId=null; }
+  b.action='none'; b.state='rest'; b.targetCellId=null; b.route=[]; b.foodNId=b.foodPId=null;
+}
+/* [beeAgents] ein Bienen-Tick: Jobs -> Bewegung/Zustand -> Alter/Tod */
+function tickBees(){
+  const workers=bees.filter(b=>b.role==='worker'), nurses=bees.filter(b=>b.role==='nurse');
+  /* Jobs verteilen: Kuehlwasser > Faelcheln > Bauen */
+  const cooling = env.hiveTemp>36 && hiveWater.pool<420;
+  let waterCap = cooling ? Math.min(Math.floor(workers.length*0.25), 10) : 0;
+  let fanCap = Math.min(3, Math.floor(workers.length*0.12)); /* Trocknung gedrosselt: Nektar muss als Larvenfutter uebrig bleiben */
+  for(const w of workers){
+    if(w.action!=='none'||w.state!=='rest') continue; /* Tragende bleiben fuer Uebergaben frei */
+    if(waterCap>0){ w.action='water'; waterCap--; continue; }
+    if(fanCap>0){ const c=wettestNectarCell(); if(!c) continue;
+      c.assignedFanId=w.id; w.action='fan'; w.fanId=c.id; fanCap--; }
+  }
+  if(growthPending()){
+    let buildCap=Math.min(Math.floor(workers.length*0.25), 6);
+    for(const w of workers){
+      if(w.action!=='none'||w.state!=='rest'||buildCap<=0) break;
+      const g=nextGrowId(); if(g<0) break;
+      w.action='build'; w.targetCellId=g; buildCap--;
+    }
+  }
+  /* Nurse-Fuetterung laeuft ueber deren eigenen Crop-Zyklus (tickNurse) */
+  /* Bewegung + Zustandsmaschine */
+  for(const b of bees){
+    b.px=b.x; b.py=b.y;
+    if(b.state==='carryToCell') tickHouseBee(b);      /* Ablage hat Vorrang — auch nach Rollenwechsel */
+    else if(b.role==='forager') tickForager(b);
+    else if(b.role==='nurse') tickNurse(b);
+    else tickHouseBee(b);
+    b.age++;
+    const r2=roleForAge(b.age);
+    if(r2!==b.role){ b.role=r2; onRoleChange(b); }
+  }
+  /* Sterblichkeit: Alter + Krankheitsdruck (Slider 0-100) */
+  const dl=(env.disease/100)*0.002;
+  for(let i=bees.length-1;i>=0;i--){
+    const b=bees[i];
+    const aged=b.age>b.life*(1-(env.disease/100)*0.35);
+    if(aged||Math.random()<dl){
+      if(b.carryN>0){ R.nectar.lost+=b.carryN; b.carryN=0; }
+      if(b.carryP>0){ R.pollen.lost+=b.carryP; b.carryP=0; }
+      if(b.cropN>0){ R.nectar.lost+=b.cropN; b.cropN=0; }
+      if(b.cropP>0){ R.pollen.lost+=b.cropP; b.cropP=0; }
+      if(b.carryW>0){ hiveWater.pool+=b.carryW; b.carryW=0; }
+      if(b.fanId!=null){ const c=cellById.get(b.fanId); if(c&&c.assignedFanId===b.id) c.assignedFanId=null; }
+      bees.splice(i,1); noteDeath(1, aged?'old age':'disease');
+    }
+  }
+}
+function wettestNectarCell(){
+  let best=null,br=-1;
+  for(const c of BUILT){ if(c.state!=='nectar'||c.assignedFanId!=null) continue;
+    const tot=c.sugar+c.water; if(!tot) continue; const m=c.water/tot;
+    if(m>br){br=m;best=c;} }
+  return best;
+}
+function noteDeath(k, why){
+  deathRing[T.t%deathRing.length]+=k;
+  if(k>=3) pushCause(T.t, k+' losses: '+why);
+}
+/* [beeAgents] Ueberschuss: Volk sinkt sanft auf den Slider-Zielwert */
+function cullToTarget(){
+  const target=env.targetPop;
+  if(bees.length<=target) return;
+  const kill=Math.max(1, Math.round((bees.length-target)*0.01));
+  const cand=bees.filter(b=>b.role==='forager').sort((a,b)=>b.age-a.age);
+  if(!cand.length){ const old=bees.slice().sort((a,b)=>b.age-a.age); cand.push(old[0]); }
+  let removed=0;
+  for(const b of cand.slice(0,kill)){
+    const i=bees.indexOf(b); if(i<0) continue;
+    if(b.carryN>0){R.nectar.lost+=b.carryN;} if(b.carryP>0){R.pollen.lost+=b.carryP;}
+    if(b.cropN>0){R.nectar.lost+=b.cropN;} if(b.cropP>0){R.pollen.lost+=b.cropP;}
+    bees.splice(i,1); removed++;
+  }
+  if(removed){ noteDeath(removed,'surplus'); if(removed>2) pushCause(T.t, removed+' bees left the hive (target reduced)'); }
+}
+/* [beeAgents] Raeuber greifen Sammlerinnen am Blueetenfeld an */
+function predatorEvent(){
+  const fs=bees.filter(b=>b.role==='forager');
+  if(fs.length<5) return;
+  const k=3+((Math.random()*5)|0);
+  let gone=0;
+  for(let i=0;i<k;i++){ const b=fs[(Math.random()*fs.length)|0]; const j=bees.indexOf(b); if(j<0) continue;
+    if(b.carryN>0){R.nectar.lost+=b.carryN;} if(b.carryP>0){R.pollen.lost+=b.carryP;}
+    if(b.cropN>0){R.nectar.lost+=b.cropN;} if(b.cropP>0){R.pollen.lost+=b.cropP;}
+    bees.splice(j,1); gone++; }
+  if(gone){ noteDeath(gone,'predator attack');
+    logEvent('c','Predator attack at the flower field: '+gone+' foragers lost');
+    pushCause(T.t,'Predator attack, '+gone+' losses'); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   module: environment — Wetter, Blueten, Temperatur, Stress
+   ═══════════════════════════════════════════════════════════════════════ */
+const env = { targetPop:150, flowers:0.75, stab:0.7, disease:0.15,
+  weatherGood:true, hiveTemp:34, broodTemp:34, ambient:22 };
+const stress = { active:false, left:0, honey0:0, pop0:0, deaths0:0 };
+/* [environment] Slider wirken live; Stress ueberschreibt die Werte */
+function envFromSliders(){
+  env.targetPop = +document.getElementById('slPop').value;
+  env.flowers   = +document.getElementById('slRes').value/100;
+  env.stab      = +document.getElementById('slWx').value/100;
+  env.disease   = +document.getElementById('slDis').value/100;
+}
+/* [environment] ein Umwelt-Tick */
+function tickEnv(){
+  const effStab = stress.active ? 0.10 : env.stab;
+  const effFlow = stress.active ? 0.10 : env.flowers;
+  const effDis  = stress.active ? 0.80 : env.disease;
+  env.stab=effStab; env.flowers=effFlow; env.disease=effDis;
+  env.weatherGood = Math.random() < (0.2 + 0.75*effStab);
+  if(!env.weatherGood) simState.weatherStreak++;
+  else { if(simState.weatherStreak>30) pushCause(T.t,'Bad weather spell ('+simState.weatherStreak+' ticks)');
+    simState.weatherStreak=0; }
+  const day=T.t/TICKS_PER_DAY;
+  env.ambient = 22 + 6*Math.sin(2*Math.PI*day) + (env.weatherGood?2:-3) + (Math.random()*2-1);
+  /* Stocktemperatur: Ziel 35 °C; Heizen ~ Volksstaerke, Abkuehlung ~ Wasser ab 36 */
+  const warmth=Math.min(1, bees.length/120);
+  env.hiveTemp += (35-env.hiveTemp)*(0.035*warmth+0.006);
+  env.hiveTemp += (env.ambient-env.hiveTemp)*(0.018*(1-0.7*warmth));
+  if(env.hiveTemp>36 && hiveWater.pool>0){
+    const use=useWater(Math.min(10, hiveWater.pool));
+    env.hiveTemp -= 0.012*Math.sqrt(use);
+  }
+  env.broodTemp = env.hiveTemp;
+  if(env.hiveTemp>37||env.hiveTemp<31.5){ simState.tempStress++;
+    if(simState.tempStress===40) pushCause(T.t,'Brood temperature out of target band: '+env.hiveTemp.toFixed(1)+' °C'); }
+  else simState.tempStress=0;
+  simState.predatorNext--;
+  if(simState.predatorNext<=0){ predatorEvent(); simState.predatorNext=500+((Math.random()*500)|0); }
+}
+/* [environment] Stress-Test: 30 Sim-Tage feste Extremwerte, dann Report */
+function startStress(){
+  if(stress.active||simState.collapsed) return;
+  stress.active=true; stress.left=STRESS_TICKS;
+  stress.honey0=honeyStock(); stress.pop0=bees.length; stress.deaths0=totalDeaths();
+  document.getElementById('stressBadge').classList.add('on');
+  logEvent('c','STRESS TEST: Weather 10%, flowers 10%, disease 80% for 30 days');
+}
+function stressCancel(){ if(!stress.active) return; stress.active=false; stress.left=0; envFromSliders();
+  document.getElementById('stressBadge').classList.remove('on'); }
+function totalDeaths(){ let s=0; for(const v of deathRing) s+=v; return s; }
+function finishStress(){
+  const survived=!simState.collapsed && bees.length>=10;
+  const loss=Math.max(0, stress.honey0-honeyStock());
+  const dead=Math.max(0, totalDeaths()-stress.deaths0);
+  const pct=stress.pop0?100*dead/stress.pop0:0;
+  stress.active=false; stress.left=0;
+  document.getElementById('stressBadge').classList.remove('on');
+  envFromSliders();
+  showStressReport(survived, loss, dead, pct);
+  logEvent('i','Stress report: '+(survived?'survived':'COLLAPSED')+', honey loss '+(loss/1000).toFixed(1)+' g, mortality '+pct.toFixed(1)+'%');
+  pushCause(T.t,'Stress test ended: '+(survived?'survived':'collapse'));
+}
+function tickStress(){ if(!stress.active) return; stress.left--; if(stress.left<=0) finishStress(); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   module: simLoop — Tick-Pipeline + Kollaps
+   ═══════════════════════════════════════════════════════════════════════ */
+function simTick(){
+  if(simState.collapsed) return;
+  T.t++;
+  tickEnv();
+  tickBees();                 /* sammelt, uebergibt, lagert, faechelt, fuettert */
+  ageAndAdvanceBrood();
+  janitorCells();
+  tickQueen();
+  cullToTarget();
+  tickStress();
+  /* Erwachsene: 1 MU je Biene alle 40 Ticks (= 0,25 MU/Tag; Honig, Notnahrung Nektar) */
+  adultAcc += bees.length/40;
+  while(adultAcc>=1){
+    if(consumeHoneyFromCells(1)===1){ adultAcc-=1; R.adultEaten++; }
+    else if(consumeNectarFromCells(1)===1){ adultAcc-=1; R.adultEaten++; }   /* Notnahrung */
+    else { simState.hunger++; break; }
+  }
+  if(simState.hunger>0){
+    if(simState.hunger%120===1){ logEvent('c','Adult bees starving — out of honey/nectar!');
+      pushCause(T.t,'Adult bees undernourished'); }
+    if(simState.hunger>240 && bees.length>1){ const b=bees[bees.length-1];
+      if(b.carryN>0) R.nectar.lost+=b.carryN; if(b.carryP>0) R.pollen.lost+=b.carryP;
+      if(b.cropN>0) R.nectar.lost+=b.cropN; if(b.cropP>0) R.pollen.lost+=b.cropP;
+      bees.pop(); noteDeath(1,'starvation'); }
+  }
+  /* Effizienz: gesammelte MU vs. Moeglichkeit dieser Tick
+     (Obergrenze ~0,75 MU je Sammlerin und Tick bei Flugzeit-Anteil) */
+  const nf=bees.filter(b=>b.role==='forager').length;
+  const pot=nf*0.75, got=lastTickCollected; lastTickCollected=0;
+  simState.eff=simState.eff*0.97+(pot>0?got/pot:0)*0.03;
+  flowEMA.nectar*=0.97; flowEMA.pollen*=0.97; flowEMA.food*=0.97; flowEMA.fan*=0.97;
+  if(T.t%8===0) uiStats();
+  if(T.t%4===0) uiInspector();
+  if(T.t%7===0) uiLogTrim();
+  failCheck();
+}
+/* [simLoop] Fail-State (Spec): Pop<10 ODER (Brut 0 UND Honig leer) */
+function failCheck(){
+  if(simState.collapsed) return;
+  const pop=bees.length, broodN=broodCells().length;
+  let why=null;
+  if(pop<10) why='Population fell below 10 ('+pop+' bees).';
+  else if(broodN===0 && honeyStock()===0 && T.t>200)
+    why='No brood and no honey reserves — the colony cannot replenish.';
+  if(why) collapse(why);
+}
+function collapse(why){
+  simState.collapsed=true; T.paused=true;
+  logEvent('c','COLONY COLLAPSED — simulation halted.');
+  pushCause(T.t,'Collapse: '+why);
+  if(stress.active){ stress.active=false; stress.left=0; document.getElementById('stressBadge').classList.remove('on');
+    const loss=Math.max(0,stress.honey0-honeyStock()), dead=Math.max(0,totalDeaths()-stress.deaths0);
+    showStressReport(false, loss, dead, stress.pop0?100*dead/stress.pop0:0); }
+  const chain=causes.slice(-50);
+  document.getElementById('collapseWhy').textContent=why;
+  const ul=document.getElementById('collapseChain'); ul.innerHTML='';
+  for(const c of chain){ const li=document.createElement('li');
+    li.textContent='Tick '+c.t+' (Day '+(c.t/TICKS_PER_DAY).toFixed(1)+'): '+c.msg; ul.appendChild(li); }
+  document.getElementById('collapseNums').innerHTML=
+    'Bees: <b>'+bees.length+'</b> &nbsp; Brood: <b>0</b> &nbsp; Honey: <b>'+(honeyStock()/1000).toFixed(2)+' g</b><br>'+
+    'Deaths (last 100 ticks): <b>'+totalDeaths()+'</b> &nbsp; Brood losses: <b>'+simState.broodDeaths+'</b>';
+  document.getElementById('modalCollapse').classList.add('show');
+}
+/* [simLoop] Logik laeuft auf eigenem fixen Timer (10 bzw. 20 Ticks/s), der
+   Render laeuft frei auf rAF (~60 fps) — echte Entkopplung (Design decision 5).
+   2x Speed verdoppelt nur den Logik-Timer, nie die Framerate. */
+let tickTimer=null, lastLogicAt=0;
+function tickMs(){ return 1000/(TPS*T.speed); }
+function setTickRate(){
+  if(tickTimer) clearInterval(tickTimer);
+  tickTimer=setInterval(()=>{ if(!T.paused&&!simState.collapsed){ simTick(); lastLogicAt=performance.now(); } }, tickMs());
+}
+function clockLoop(){
+  requestAnimationFrame(clockLoop);
+  const alpha=T.paused?0:Math.min(1,(performance.now()-lastLogicAt)/tickMs());
+  drawFrame(alpha);
+  T.frames++;
+  if(T.frames%15===0) uiClock();
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   module: renderer — EIN Canvas 2D
+   ═══════════════════════════════════════════════════════════════════════ */
+const RENDER = { cv:null, ctx:null, dpr:1, W:0, H:0, size:8, land:{}, bgGrad:null,
+  layers:{paths:false,temp:false,flow:false} };
+/* [renderer] Groesse, Zellradius, Landmarken-Pixel */
+function resizeCanvas(){
+  const cv=RENDER.cv, box=cv.parentElement.getBoundingClientRect();
+  RENDER.dpr=window.devicePixelRatio||1;
+  RENDER.W=Math.max(320,box.width); RENDER.H=Math.max(320,box.height);
+  cv.width=RENDER.W*RENDER.dpr; cv.height=RENDER.H*RENDER.dpr;
+  RENDER.ctx.setTransform(RENDER.dpr,0,0,RENDER.dpr,0,0);
+  RENDER.size=Math.max(3.2, Math.min(RENDER.W/64, RENDER.H/112));
+  for(const c of CELLS){ const p=hexToPx(c.q,c.r,RENDER.size); c.x=p.x; c.y=p.y; }
+  const hH=RENDER.size*Math.sqrt(3)*20.5;
+  RENDER.land={ hive:{x:0,y:0}, entrance:{x:0,y:hH+16}, wait:{x:0,y:hH*0.7},
+    storage:{x:0,y:RENDER.size*11}, brood:{x:0,y:0},
+    flower:{x:-RENDER.W*0.40,y:-RENDER.H*0.30}, pond:{x:RENDER.W*0.38,y:-RENDER.H*0.20} };
+  const g=RENDER.ctx.createRadialGradient(RENDER.W/2,RENDER.H*0.55,RENDER.size*10,RENDER.W/2,RENDER.H*0.6,RENDER.H);
+  g.addColorStop(0,'#241708'); g.addColorStop(0.55,'#150d05'); g.addColorStop(1,'#0b0602');
+  RENDER.bgGrad=g;
+}
+/* [renderer] Farbcodierung: auch bei 1200 Zellen auf einen Blick lesbar */
+function cellColor(c){
+  switch(c.state){
+    case 'empty': return '#3b2c15';
+    case 'egg':   return '#fbf3da';
+    case 'larva': return '#efdca4';
+    case 'pupa':  return '#b97f3a';
+    case 'pollen':return '#d96f1f';
+    case 'nectar':{ const tot=c.sugar+c.water; const m=tot?c.water/tot:0.6;
+      const t=Math.max(0,Math.min(1,(m-0.18)/(0.62-0.18)));
+      const mix=(a,b,u)=>(a+(b-a)*t)|0;
+      return 'rgb('+(mix(150,244,t))+','+(mix(82,178,t))+','+(mix(14,76,t))+')'; }
+    case 'honey': return '#f6b51e';
+  }
+  return '#333';
+}
+function hexPath(ctx,x,y,s){ ctx.beginPath();
+  for(let i=0;i<6;i++){ const a=Math.PI/180*(60*i), px=x+s*Math.cos(a), py=y+s*Math.sin(a);
+    i?ctx.lineTo(px,py):ctx.moveTo(px,py); }
+  ctx.closePath(); }
+/* [renderer] 1 Frame: Hintergrund, Quellen, Layer, Waben, Bienen */
+function drawFrame(alpha){
+  const ctx=RENDER.ctx, W=RENDER.W, H=RENDER.H, s=RENDER.size, L=RENDER.land;
+  ctx.save(); ctx.clearRect(0,0,W,H);
+  ctx.fillStyle=RENDER.bgGrad; ctx.fillRect(0,0,W,H);
+  ctx.translate(W/2, H*0.55);
+  /* Quellen: Blueetenfeld + Teich */
+  const fx=L.flower.x, fy=L.flower.y;
+  ctx.fillStyle='rgba(214,140,30,.13)'; ctx.beginPath(); ctx.ellipse(fx,fy,86,50,0,0,7); ctx.fill();
+  for(let i=0;i<11;i++){ const a=i*2.399, rr=18+((i*37)%44);
+    ctx.fillStyle=i%3?'#e09a2a':'#c96f1d';
+    ctx.beginPath(); ctx.arc(fx+Math.cos(a)*rr*1.5, fy+Math.sin(a)*rr*0.85, 2.6, 0, 7); ctx.fill(); }
+  ctx.font='9px monospace'; ctx.textAlign='center'; ctx.fillStyle='rgba(233,207,154,.55)';
+  ctx.fillText('FLOWER FIELD', fx, fy-52);
+  ctx.fillStyle='rgba(40,110,150,.35)'; ctx.beginPath(); ctx.ellipse(L.pond.x,L.pond.y,64,34,0,0,7); ctx.fill();
+  ctx.strokeStyle='rgba(90,170,200,.5)'; ctx.beginPath(); ctx.ellipse(L.pond.x,L.pond.y,44,22,0,0,7); ctx.stroke();
+  ctx.fillStyle='rgba(150,210,230,.6)'; ctx.fillText('WATER', L.pond.x, L.pond.y-42);
+  /* Layer: Bienenpfade — dieselben Landmarken-Kurven wie die Logik fliegt */
+  if(RENDER.layers.paths){
+    ctx.setLineDash([4,6]); ctx.lineWidth=1;
+    const curve=(a,b,col)=>{ ctx.strokeStyle=col; ctx.beginPath(); ctx.moveTo(a.x,a.y);
+      ctx.quadraticCurveTo((a.x+b.x)/2, Math.min(a.y,b.y)-46, b.x, b.y); ctx.stroke(); };
+    curve(L.entrance,L.flower,'rgba(246,181,30,.30)');
+    curve(L.entrance,L.pond,'rgba(72,169,207,.30)');
+    ctx.strokeStyle='rgba(231,154,51,.25)'; ctx.beginPath();
+    ctx.moveTo(L.entrance.x,L.entrance.y); ctx.lineTo(L.wait.x,L.wait.y); ctx.lineTo(L.storage.x,L.storage.y); ctx.stroke();
+    ctx.strokeStyle='rgba(244,234,208,.22)'; ctx.beginPath();
+    ctx.moveTo(L.storage.x,L.storage.y); ctx.lineTo(L.brood.x,L.brood.y); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  /* Layer: Temperaturzonen */
+  if(RENDER.layers.temp){
+    const dev=env.broodTemp-35, broodR=s*Math.sqrt(3)*5;
+    let col='rgba(120,220,150,0.10)';
+    if(dev>0.6) col='rgba(230,70,40,'+Math.min(.4,0.1+dev*0.09).toFixed(3)+')';
+    else if(dev<-0.6) col='rgba(60,120,200,'+Math.min(.35,0.08+(-dev)*0.07).toFixed(3)+')';
+    const rg=ctx.createRadialGradient(0,0,broodR*0.2,0,0,broodR); rg.addColorStop(0,col); rg.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(0,0,broodR,0,7); ctx.fill();
+    ctx.strokeStyle='rgba(255,180,60,.18)'; ctx.beginPath(); ctx.arc(0,0,s*Math.sqrt(3)*11,0,7); ctx.stroke();
+    ctx.font='9px monospace'; ctx.fillStyle='rgba(255,200,140,.8)';
+    ctx.fillText(env.broodTemp.toFixed(1)+' °C', 0, -broodR-6);
+  }
+  /* Waben */
+  for(const c of BUILT){
+    hexPath(ctx,c.x,c.y,s-0.6);
+    ctx.fillStyle=cellColor(c); ctx.fill();
+    ctx.strokeStyle=c.state==='empty'?'rgba(96,70,32,.75)':'rgba(20,10,2,.55)';
+    ctx.lineWidth=0.7; ctx.stroke();
+    if(c.state==='honey'&&s>=5){ ctx.fillStyle='#eedaa6'; ctx.beginPath(); ctx.arc(c.x,c.y,Math.max(1.2,s*0.22),0,7); ctx.fill(); }
+    if(c.state==='egg'){ ctx.fillStyle='#5a4a22'; ctx.beginPath(); ctx.arc(c.x,c.y,Math.max(0.8,s*0.16),0,7); ctx.fill(); }
+    if(c.starving>=8){ ctx.strokeStyle='rgba(224,73,46,.9)'; ctx.lineWidth=1.1; ctx.beginPath(); ctx.arc(c.x,c.y,s*0.75,0,7); ctx.stroke(); }
+  }
+  /* Inspektor-Highlight */
+  if(uiSelId!=null){ const c=cellById.get(uiSelId);
+    if(c&&c.built){ hexPath(ctx,c.x,c.y,s+1.6); ctx.strokeStyle='#7fe3ff'; ctx.lineWidth=1.6; ctx.stroke(); } }
+  /* Layer: Ressourcenfluesse */
+  if(RENDER.layers.flow){
+    const tt=performance.now()/1000;
+    const edge=(a,b,n,col,sz)=>{ const cnt=Math.max(0,Math.round(n));
+      for(let i=0;i<cnt;i++){ const f=((tt*0.35+i/Math.max(1,cnt))%1);
+        const x=a.x+(b.x-a.x)*f, y=a.y+(b.y-a.y)*f-Math.sin(f*Math.PI)*18;
+        ctx.fillStyle=col; ctx.beginPath(); ctx.arc(x,y,sz,0,7); ctx.fill(); } };
+    edge(L.entrance,L.storage,flowEMA.nectar/40+1,'rgba(246,181,30,.9)',2.2);
+    edge(L.entrance,{x:-L.storage.x*0.6,y:L.storage.y},flowEMA.pollen/40+1,'rgba(217,111,31,.9)',2.2);
+    edge(L.storage,L.brood,flowEMA.food/18+1,'rgba(244,234,208,.85)',2);
+    edge(L.entrance,{x:L.storage.x*0.55,y:L.storage.y*0.5},flowEMA.fan/16+1,'rgba(160,220,240,.8)',1.8);
+  }
+  /* Bienen: Logik-Snapshot -> Ziel interpoliert (Design decision 5) */
+  for(const b of bees){
+    const x=b.px+(b.x-b.px)*alpha, y=b.py+(b.y-b.py)*alpha;
+    const fly=b.role==='forager'&&(b.state==='flyOut'||b.state==='flyHome'||b.state==='collect'||b.state==='goPond'||b.state==='goHomeW');
+    ctx.fillStyle=b.role==='forager'?'#f2c24f':(b.role==='nurse'?'#f4ead0':'#e2b25e');
+    ctx.beginPath(); ctx.ellipse(x,y,fly?3:2.2,fly?2:1.5,(x*0.3+y*0.7)%Math.PI,0,7); ctx.fill();
+    if(fly){ ctx.fillStyle='rgba(255,255,255,.35)';
+      ctx.beginPath(); ctx.arc(x-1.6,y-1.4,1.1,0,7); ctx.arc(x+1.6,y-1.4,1.1,0,7); ctx.fill(); }
+  }
+  /* Eingang + Pause-Hinweis */
+  ctx.fillStyle='#c98f4b'; ctx.beginPath(); ctx.arc(L.entrance.x,L.entrance.y,4.4,0,7); ctx.fill();
+  ctx.fillStyle='rgba(233,207,154,.6)'; ctx.fillText('ENTRANCE', L.entrance.x, L.entrance.y+14);
+  if(T.paused&&!simState.collapsed){ ctx.font='700 15px monospace'; ctx.fillStyle='#f6b51e';
+    ctx.fillText('— PAUSED —', 0, -H*0.42); }
+  ctx.restore();
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   module: ui — Steuerung, Stats, Inspektor, Log, Overlays, Welt-Seed
+   ═══════════════════════════════════════════════════════════════════════ */
+let uiSelId=null;
+const $=id=>document.getElementById(id);
+/* [ui] Log mit Zeitstempel */
+function logEvent(kind,msg){
+  const el=$('log'), d=document.createElement('div');
+  d.innerHTML='<span class="t">T'+T.t+'</span> <span class="'+kind+'">'+msg+'</span>';
+  el.prepend(d);
+}
+function uiLogTrim(){ const el=$('log'); while(el.children.length>160) el.removeChild(el.lastChild); }
+/* [ui] Stats-Panel (Population/Rollen, Brut/Phasen, Vorrat, Effizienz, Mortalitaet) */
+function uiStats(){
+  const pop=bees.length, roles={nurse:0,worker:0,forager:0};
+  for(const b of bees) roles[b.role]++;
+  let e=0,l=0,p=0; for(const c of BUILT){ if(c.state==='egg')e++; else if(c.state==='larva')l++; else if(c.state==='pupa')p++; }
+  const honey=honeyStock(), nect=nectarCellStock(), pol=pollenCellStock();
+  const dSum=deathRing.reduce((a,b)=>a+b,0);
+  const mortPct=pop?(dSum/TICKS_PER_DAY)/pop*100:0;
+  const g=v=>(v/1000).toFixed(1)+' g';
+  $('stats').innerHTML=
+    '<div><span class="k">Population</span> <span class="hl">'+pop+'</span> <span class="roles"><span><span class="k">Nurse</span> '+roles.nurse+'</span><span><span class="k">Wrk.</span> '+roles.worker+'</span><span><span class="k">For.</span> '+roles.forager+'</span></span></div>'+
+    '<div><span class="k">Brood</span> <span class="v">Egg '+e+' · Larva '+l+' · Pupa '+p+'</span></div>'+
+    '<div class="bar"><i style="width:'+Math.min(100,(e+l+p)/0.9)+'%"></i></div>'+
+    '<div class="sec"><span class="k">Honey</span> <span class="hl">'+g(honey)+'</span> · <span class="k">Open nectar</span> <span class="v">'+g(nect)+'</span></div>'+
+    '<div class="bar"><i style="width:'+Math.min(100,honey/4000)+'%"></i></div>'+
+    '<div><span class="k">Pollen</span> <span class="v">'+g(pol)+'</span> · <span class="k">Water</span> <span class="v">'+(hiveWater.pool/1000).toFixed(1)+' g</span></div>'+
+    '<div class="sec"><span class="k">Foraging Eff.</span> <span class="v">'+Math.round((simState.eff||0)*100)+'%</span> · <span class="k">Mortality</span> <span class="v">'+mortPct.toFixed(1)+'%/day</span></div>'+
+    '<div><span class="k">Hive Temp</span> <span class="v" style="color:'+(env.hiveTemp>36?'#ff9070':(env.hiveTemp<33?'#8fc3e8':'#f6b51e'))+'">'+env.hiveTemp.toFixed(1)+' °C</span> <span class="k">(target 35)</span></div>'+
+    '<div><span class="k">Weather</span> <span class="v">'+(env.weatherGood?'sunny':'overcast')+'</span> · <span class="k">Cells</span> <span class="v">'+builtCount+'/1200</span></div>'+
+    (simState.capGrid?'<div class="sec" style="color:#ffb27a">⚠ Comb grid limit 1200: no further growth</div>':'')+
+    ((simState.capPop||pop>=POP_MAX)?'<div style="color:#ffb27a">⚠ Population cap 400: no further growth</div>':'');
+  const caps=[]; if(simState.capGrid)caps.push('Comb grid 1200 reached');
+  if(pop>=POP_MAX)caps.push('Population 400 reached');
+  const cw=$('capWarn');
+  if(caps.length){ cw.textContent='⚠ '+caps.join(' · ')+' — no further growth'; cw.classList.add('show'); }
+  else cw.classList.remove('show');
+}
+/* [ui] Kopfzeile */
+function uiClock(){
+  $('clock').innerHTML='Day <b>'+(T.t/TICKS_PER_DAY).toFixed(1)+'</b> · Tick <b>'+T.t+'</b> · '+
+    (TPS*T.speed)+' ticks/s · '+(T.paused?'<b style="color:#ff9070">PAUSED</b>':'<b style="color:#84b56b">RUNNING</b>')+
+    ' · <b>'+Math.round(T.frames/Math.max(1,performance.now()/1000))+'</b> fps avg';
+}
+/* [ui] Zell-Inspektor */
+function uiInspector(){
+  if(uiSelId==null) return;
+  const c=cellById.get(uiSelId), el=$('inspector');
+  if(!c||!c.built){ el.innerHTML='<div class="row"><span>Cell</span><span>— click —</span></div>'; return; }
+  const tot=c.sugar+c.water, moist=tot?Math.round(100*c.water/tot):0;
+  const fill=c.state==='pollen'?Math.round(100*c.pollen/CELL_CAP):Math.round(100*tot/CELL_CAP);
+  let who=null;
+  for(const b of bees){ if(b.targetCellId===c.id||b.fanId===c.id||b.foodNId===c.id||b.foodPId===c.id){
+    who='Bee #'+b.id+' ('+({nurse:'Nurse',worker:'Worker',forager:'Forager'})[b.role]+')'; break; } }
+  el.innerHTML=
+    '<div class="row"><span>Cell</span><span>#'+c.id+' · Zone '+({brood:'Brood',pollen:'Pollen',storage:'Storage'})[zoneOf(c)]+'</span></div>'+
+    '<div class="row"><span>State</span><span>'+STATE_NAMES[c.state]+'</span></div>'+
+    '<div class="row"><span>Fill level</span><span>'+fill+'%</span></div>'+
+    ((c.state==='nectar'||c.state==='honey')?'<div class="row"><span>Moisture</span><span>'+moist+'%</span></div>':'')+
+    '<div class="row"><span>Content age</span><span>'+(c.age/10).toFixed(1)+' days</span></div>'+
+    ((c.state==='egg'||c.state==='larva'||c.state==='pupa')?'<div class="row"><span>Starvation ticks</span><span>'+(c.starving||0)+'</span></div>':'')+
+    '<div class="row"><span>Assigned bee</span><span>'+(who||'—')+'</span></div>'+
+    '<div class="row"><span>Nectar phase completed</span><span>'+(c.nectarPhase?'yes':'no')+'</span></div>';
+}
+/* [ui] Klick -> naechste Zelle */
+function onClickCanvas(ev){
+  const r=RENDER.cv.getBoundingClientRect();
+  const mx=ev.clientX-r.left-RENDER.W/2, my=ev.clientY-r.top-RENDER.H*0.55;
+  let best=null, bd=RENDER.size*2.2;
+  for(const c of BUILT){ const d=Math.hypot(c.x-mx,c.y-my); if(d<bd){bd=d;best=c;} }
+  uiSelId=best?best.id:null;
+  uiInspector();
+}
+/* [ui] Stress-Report */
+function showStressReport(survived,loss,dead,pct){
+  $('stressNums').innerHTML=
+    'Result: <b style="color:'+(survived?'var(--good)':'var(--alert)')+'">'+(survived?'SURVIVED':'COLLAPSED')+'</b><br>'+
+    'Population: <b>'+bees.length+'</b> (before '+stress.pop0+')<br>'+
+    'Honey loss: <b>'+(loss/1000).toFixed(1)+' g</b><br>'+
+    'Mortality: <b>'+dead+'</b> bees ('+pct.toFixed(1)+'%)';
+  $('modalStress').classList.add('show');
+}
+/* [ui] alles binden */
+function bindUI(){
+  const bind=(id,out,fmt)=>{ const s=$(id); s.addEventListener('input',()=>{ $(out).textContent=fmt(s.value); envFromSliders(); }); };
+  bind('slPop','outPop',v=>v); bind('slRes','outRes',v=>v+'%');
+  bind('slWx','outWx',v=>v+'%'); bind('slDis','outDis',v=>v+'%');
+  $('btnPause').addEventListener('click',()=>{ T.paused=!T.paused; $('btnPause').textContent=T.paused?'Resume':'Pause'; });
+  $('btnSpeed').addEventListener('click',()=>{ T.speed=T.speed===1?2:1;
+    $('btnSpeed').textContent=T.speed===1?'2× Speed':'1× Speed'; setTickRate(); });
+  $('btnReset').addEventListener('click',()=>resetSim());
+  $('btnStress').addEventListener('click',()=>startStress());
+  $('btnStressClose').addEventListener('click',()=>$('modalStress').classList.remove('show'));
+  $('btnCollapseReset').addEventListener('click',()=>{ $('modalCollapse').classList.remove('show');
+    $('modalStress').classList.remove('show'); resetSim(); });
+  const tog=(id,key)=>{ const el=$(id); el.addEventListener('click',()=>{
+    RENDER.layers[key]=!RENDER.layers[key]; el.classList.toggle('on'); }); };
+  tog('tgPaths','paths'); tog('tgTemp','temp'); tog('tgFlow','flow');
+  RENDER.cv.addEventListener('click',onClickCanvas);
+  window.addEventListener('resize',resizeCanvas);
+}
+/* [ui] Welt-Seed: Vorräte zaehlen im Ledger als "vorab gesammelt", damit die
+   Bilanz ab Tick 0 haelt */
+function seedWorld(){
+  R.nectar={collected:0,consumed:0,evaporated:0,lost:0};
+  R.pollen={collected:0,consumed:0,lost:0};
+  R.water={collected:0,used:0};
+  R.honeyViolations=0; R.handoffs=0; R.feedings=0; R.adultEaten=0; R.buildSpent=0;
+  hiveWater.pool=0; bees=[]; nextBeeId=1; causes=[]; deathRing.fill(0);
+  simState={collapsed:false,capGrid:false,capPop:false,hunger:0,weatherStreak:0,
+    tempStress:0,predatorNext:600+((Math.random()*300)|0),eff:0,broodDeaths:0};
+  adultAcc=0; layAcc=0; growthNotified=false; T.t=0; T.paused=false; lastLogicAt=performance.now();
+  $('btnPause').textContent='Pause';
+  $('modalCollapse').classList.remove('show');
+  $('log').innerHTML=''; $('capWarn').classList.remove('show');
+  for(const c of CELLS){ c.built=false; c.state='empty'; c.sugar=0; c.water=0; c.pollen=0;
+    c.age=0; c.starving=0; c.heatStress=0; c.nectarPhase=false; c.assignedFanId=null; }
+  builtCount=INIT_CELLS; for(let i=0;i<INIT_CELLS;i++) CELLS[i].built=true;
+  refreshBuilt();
+  envFromSliders();
+  /* Startvorräte: Pollen-Ring + 6 Lagerzellen der Startringe */
+  let used=0;
+  for(const c of BUILT) if(zoneOf(c)==='pollen'&&used<7){ c.pollen=350+((Math.random()*250)|0);
+    c.state='pollen'; R.pollen.collected+=c.pollen; used++; }
+  const store=()=>BUILT.find(c=>zoneOf(c)==='storage'&&c.state==='empty');
+  for(let i=0;i<4;i++){ const c=store(); if(!c) break;
+    const tot=380+((Math.random()*220)|0); c.water=Math.round(tot*0.55); c.sugar=tot-c.water;
+    c.state='nectar'; c.nectarPhase=true; R.nectar.collected+=tot; }
+  for(let i=0;i<2;i++){ const c=store(); if(!c) break;
+    const tot=460+((Math.random()*140)|0); c.sugar=Math.round(tot*0.85); c.water=tot-c.sugar;
+    c.state='honey'; c.nectarPhase=true; R.nectar.collected+=tot; }  /* Start-Honig: Nektarphase durchlaufen */
+  hiveWater.pool=600; R.water.collected=600;
+  /* Startbrut: puppenlastig, damit der Nachschub an Ammen von Tag 1 an
+     mitlaeuft (sonst faellt der Nurse-Pool unter den Verbrauch) */
+  const pool=BUILT.filter(c=>zoneOf(c)==='brood'&&c.state==='empty');
+  for(let i=0;i<30&&pool.length;i++){
+    const c=pool.splice((Math.random()*pool.length)|0,1)[0], p=Math.random();
+    if(p<0.12) c.state='egg';
+    else if(p<0.28){ c.state='larva'; c.age=(Math.random()*50)|0; }
+    else { c.state='pupa'; c.age=(Math.random()*100)|0; }
+  }
+  /* Startvolk nach Rolle durchmischt; Ammen starten mit vollem Crop
+     (Anfangsvorrat im Magen — zaehlt im Ledger als vorab gesammelt) */
+  for(let i=0;i<env.targetPop;i++){
+    const r=Math.random();
+    const age=r<0.45?Math.random()*16:(r<0.65?17+Math.random()*7:24+Math.random()*22);
+    const b=makeBee(age); hiveSpot(b,landmark('wait'));
+    if(b.role==='nurse'){ b.cropN=CROP_N; b.cropP=CROP_P;
+      R.nectar.collected+=CROP_N; R.pollen.collected+=CROP_P; }
+    bees.push(b);
+  }
+  logEvent('g','Colony initialized: '+bees.length+' bees, '+builtCount+' comb cells.');
+}
+function resetSim(){ seedWorld(); uiStats(); uiSelId=null; uiInspector(); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   module: selfCheck — echte Invarianten mit Zahlen, nicht Existenz-Checks
+   ═══════════════════════════════════════════════════════════════════════ */
+const checkResults=[]; window.__CHECK=checkResults;
+function setCheck(key,name,pass,detail){
+  let e=checkResults.find(r=>r.key===key);
+  if(!e){ e={key,name,pass,detail}; checkResults.push(e); } else { e.name=name; e.pass=pass; e.detail=detail; }
+  renderChecks();
+}
+/* [selfCheck] 1) Bilanz aller drei Pools, Toleranz 0 */
+function checkBalance(){
+  const n=nectarBalance(), p=pollenBalance(), w=waterBalance();
+  const ok=n.lhs===n.rhs&&p.lhs===p.rhs&&w.lhs===w.rhs;
+  setCheck('balance','1 Resource Balance',ok,
+    'Nectar '+n.lhs+' = Cells '+n.cells+' + Cons. '+n.consumed+' + Evap. '+n.evap+' + Lost '+n.lost+' + Transit '+n.trans+' ('+n.rhs+') · Pollen '+p.lhs+'/'+p.rhs+' · Water '+w.lhs+'/'+w.rhs);
+}
+/* [selfCheck] 2) Honigzellen ohne Nektarphase == 0 */
+function checkHoney(){
+  const h=honeyProvenance();
+  setCheck('honey','2 Honey Provenance',h.violations===0,
+    'Honey without nectar phase: '+h.violations+' (Guard '+R.honeyViolations+') across '+h.honeyCells+' honey cells');
+}
+/* [selfCheck] 3) Stats-Brutzahl == Zellen in Brutzustaenden */
+function checkBrood(){
+  const m=$('stats').textContent.match(/Egg (\d+) · Larva (\d+) · Pupa (\d+)/);
+  const shown=m?+m[1]+ +m[2]+ +m[3]:null;
+  const real=broodCells().length;
+  setCheck('brood','3 Brood Consistency',shown===null?true:shown===real,
+    (shown===null?'Stats not yet rendered':('Stats '+shown))+' vs. Cells '+real);
+}
+/* [selfCheck] 4) genau eine Rolle + gueltiges Ziel je Biene */
+function checkAgents(){
+  const ROLES=new Set(['nurse','worker','forager']);
+  let badRole=0, badGoal=0;
+  for(const b of bees){
+    if(!ROLES.has(b.role)) badRole++;
+    if(b.targetCellId!=null){ const c=cellById.get(b.targetCellId); if(!c||!c.built) badGoal++; }
+    if(b.fanId!=null){ const c=cellById.get(b.fanId); if(!c) badGoal++; }
+  }
+  setCheck('agents','4 Agent Integrity',badRole===0&&badGoal===0&&bees.length>0,
+    bees.length+' bees · role errors '+badRole+' · target errors '+badGoal);
+}
+/* [selfCheck] 5) nach ~1,2 s echtem Lauf: >5 Ticks und >20 Frames */
+function checkTakt(){
+  const t0=T.t, f0=T.frames, s0=performance.now();
+  setTimeout(()=>{
+    const dt=T.t-t0, df=T.frames-f0;
+    setCheck('takt','5 Tick Rate + Frames', dt>5&&df>20,
+      '+'+dt+' ticks, '+df+' frames in '+((performance.now()-s0)/1000).toFixed(1)+' s (Target: >5 / >20)');
+    checkBalance(); checkHoney(); checkBrood(); checkAgents();
+    setTimeout(()=>{ checkBalance(); checkHoney(); checkBrood(); checkAgents(); }, 4500);
+  },1200);
+}
+/* [selfCheck] 6) jeder Slider/Button/Toggle verandert messbar den Zustand */
+function checkBindings(){
+  const fail=[];
+  const cases=[['slPop',()=>env.targetPop],['slRes',()=>env.flowers],['slWx',()=>env.stab],['slDis',()=>env.disease]];
+  for(const [id,read] of cases){
+    const s=$(id), old=+s.value, before=read();
+    s.value=String(old+13<=+s.max? old+13 : old-13);
+    s.dispatchEvent(new Event('input'));
+    if(read()===before) fail.push(id+' not responding');
+    s.value=String(old); s.dispatchEvent(new Event('input'));
+  }
+  $('btnPause').click(); if(!T.paused) fail.push('btnPause'); $('btnPause').click(); if(T.paused) fail.push('btnPause');
+  const sp=T.speed; $('btnSpeed').click(); if(T.speed===sp) fail.push('btnSpeed'); $('btnSpeed').click();
+  $('btnStress').click(); if(!stress.active) fail.push('btnStress'); stressCancel();
+  $('btnReset').click(); if(T.t!==0||bees.length<10) fail.push('btnReset');
+  for(const [id,key] of [['tgPaths','paths'],['tgTemp','temp'],['tgFlow','flow']]){
+    const before=RENDER.layers[key]; $(id).click();
+    if(RENDER.layers[key]===before) fail.push(id); $(id).click();
+  }
+  setCheck('ui','6 UI Bindings',fail.length===0, fail.length?'Errors: '+fail.join(', '):'4 sliders + 4 buttons + 3 toggles live-tested');
+}
+/* [selfCheck] Tabelle + Fail-Banner */
+function renderChecks(){
+  const tb=document.querySelector('#checkTable tbody'); tb.innerHTML='';
+  const failed=[];
+  for(const r of checkResults){
+    const tr=document.createElement('tr');
+    tr.innerHTML='<td class="st '+(r.pass===null?'dt':(r.pass?'ok':'bad'))+'">'+(r.pass===null?'…':(r.pass?'✓':'✗'))+
+      '</td><td class="nm">'+r.name+'</td><td class="dt">'+r.detail+'</td>';
+    tb.appendChild(tr);
+    if(r.pass===false) failed.push(r);
+  }
+  const fb=$('failBanner');
+  if(failed.length){ fb.classList.add('show');
+    fb.innerHTML='✗ INVARIANT VIOLATED: <b>'+failed.map(f=>f.name).join('; ')+'</b><br>'+failed.map(f=>f.detail).join('<br>'); }
+  else fb.classList.remove('show');
+}
+/* [selfCheck] Ablauf: statisch -> Live-Bindung (endet mit Reset) -> Takt */
+function runChecks(){
+  const N={balance:'1 Resource Balance',honey:'2 Honey Provenance',brood:'3 Brood Consistency',
+    agents:'4 Agent Integrity',takt:'5 Tick Rate + Frames',ui:'6 UI Bindings'};
+  for(const k in N) setCheck(k,N[k],null,'waiting…');
+  checkBalance(); checkHoney(); checkBrood(); checkAgents();
+  checkBindings();
+  checkTakt();
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Start
+   ═══════════════════════════════════════════════════════════════════════ */
+function boot(){
+  RENDER.cv=$('view'); RENDER.ctx=RENDER.cv.getContext('2d');
+  makeLayout(); resizeCanvas(); bindUI(); seedWorld(); uiStats();
+  lastLogicAt=performance.now();
+  setTickRate();
+  requestAnimationFrame(clockLoop);
+  runChecks();
+}
+/* [selfCheck] Pruef-Haken fuer automatisierte Tests */
+window.__TEST={ T, env, stress, simState, RENDER,
+  get bees(){return bees;}, get built(){return builtCount;},
+  nectarBalance, pollenBalance, waterBalance, honeyProvenance, broodCells,
+  honeyStock, nectarCellStock, pollenCellStock, resetSim, startStress, stressCancel,
+  roleStats(){ const r={nurse:0,worker:0,forager:0}; for(const b of bees) r[b.role]++; return r; } };
+document.addEventListener('DOMContentLoaded', boot);
+</script>
+</body>
+</html>

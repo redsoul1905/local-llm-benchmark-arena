@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>North Sea Lighthouse — Interactive 3D Scene</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #0a1220; height: 100%; }
+  canvas { display: block; }
+  #loading {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #cfd8e3; font: 14px/1.4 system-ui, sans-serif; letter-spacing: .04em;
+    background: #0a1220; z-index: 50;
+  }
+  /* ---------- Control panel ---------- */
+  #panel {
+    position: fixed; top: 16px; right: 16px; width: 236px; z-index: 20;
+    background: rgba(13, 18, 28, 0.58);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    padding: 14px 16px 12px;
+    color: #e8edf2;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+    user-select: none;
+  }
+  #panelHead { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; }
+  #title { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  #subtitle { font-size: 10.5px; color: rgba(232, 237, 242, 0.55); margin-top: 2px; }
+  #hideBtn {
+    background: transparent; border: none; color: rgba(232,237,242,.6);
+    font-size: 13px; cursor: pointer; padding: 2px 4px; line-height: 1; border-radius: 6px;
+  }
+  #hideBtn:hover { color: #fff; background: rgba(255,255,255,.1); }
+  .row { margin-bottom: 12px; }
+  .lbl {
+    font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase;
+    color: rgba(232, 237, 242, 0.65); margin-bottom: 6px;
+    display: flex; justify-content: space-between;
+  }
+  #waveVal { color: #ffb454; font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; accent-color: #ffb454; cursor: pointer; margin: 2px 0 0; }
+  #presetBtns { display: flex; gap: 5px; }
+  #presetBtns button {
+    flex: 1; padding: 6px 2px; font-size: 10.5px; font-family: inherit;
+    background: rgba(255,255,255,.06); color: rgba(232,237,242,.8);
+    border: 1px solid rgba(255,255,255,.12); border-radius: 8px; cursor: pointer;
+    transition: all .15s ease;
+  }
+  #presetBtns button:hover { background: rgba(255,255,255,.14); }
+  #presetBtns button.active {
+    background: rgba(255, 180, 84, .18); border-color: rgba(255, 180, 84, .65); color: #ffd9a0;
+  }
+  #hintLine { font-size: 10px; color: rgba(232,237,242,.4); text-align: center; margin-top: 2px; }
+  #showBtn {
+    position: fixed; right: 16px; bottom: 16px; z-index: 20; display: none;
+    background: rgba(13, 18, 28, 0.58); color: #e8edf2;
+    border: 1px solid rgba(255,255,255,.14); border-radius: 999px;
+    padding: 8px 14px; font: 12px system-ui, sans-serif; cursor: pointer;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  #showBtn:hover { background: rgba(40, 50, 70, .7); }
+  #hint {
+    position: fixed; left: 16px; bottom: 14px; z-index: 15;
+    color: rgba(255,255,255,.55); font: 12px system-ui, sans-serif;
+    text-shadow: 0 1px 3px rgba(0,0,0,.5);
+    animation: fadeHint 9s forwards; pointer-events: none;
+  }
+  @keyframes fadeHint { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+</style>
+</head>
+<body>
+<div id="loading">Loading scene…</div>
+
+<div id="panel">
+  <div id="panelHead">
+    <div>
+      <div id="title">North Sea Lighthouse</div>
+      <div id="subtitle">Interactive scene</div>
+    </div>
+    <button id="hideBtn" title="Hide panel">✕</button>
+  </div>
+  <div class="row">
+    <div class="lbl">Wave intensity <span id="waveVal">1.00</span></div>
+    <input id="waveSlider" type="range" min="0" max="2.5" step="0.05" value="1">
+  </div>
+  <div class="row">
+    <div class="lbl">Time of day</div>
+    <div id="presetBtns">
+      <button data-preset="afternoon">Afternoon</button>
+      <button data-preset="sunset" class="active">Sunset</button>
+      <button data-preset="night">Stormy Night</button>
+    </div>
+  </div>
+  <div id="hintLine">Drag to orbit · Scroll to zoom</div>
+</div>
+<button id="showBtn">☰ Controls</button>
+<div id="hint">Drag to orbit · Scroll to zoom</div>
+
+<script>
+  window.__errors = [];
+  window.addEventListener('error', function (e) {
+    window.__errors.push(e.message);
+    var l = document.getElementById('loading');
+    if (l) l.textContent = 'Error: ' + e.message;
+  });
+</script>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================================================
+   Renderer / scene / camera
+============================================================ */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xff9e63);
+scene.fog = new THREE.Fog(0xf08a5a, 70, 340);
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1500);
+camera.position.set(26, 13, 28);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 7, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 10;
+controls.maxDistance = 140;
+controls.maxPolarAngle = 1.48;
+
+/* ============================================================
+   Lights
+============================================================ */
+const hemi = new THREE.HemisphereLight(0xbfe3f2, 0x2a3038, 0.55);
+scene.add(hemi);
+
+const AZ = -2.44;                       // sun azimuth (fixed)
+const sunDirV = new THREE.Vector3();
+const moonDirV = new THREE.Vector3(0.55, 0.72, -0.45).normalize();
+
+const sunLight = new THREE.DirectionalLight(0xff9a4d, 2.2);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.near = 40;
+sunLight.shadow.camera.far = 320;
+sunLight.shadow.camera.left = -32;
+sunLight.shadow.camera.right = 32;
+sunLight.shadow.camera.top = 32;
+sunLight.shadow.camera.bottom = -32;
+sunLight.shadow.bias = -0.0004;
+scene.add(sunLight);
+scene.add(sunLight.target);
+
+/* ============================================================
+   Sky: stars, sun disc + glow, moon
+============================================================ */
+function radialGlowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.25, 'rgba(255,230,180,0.6)');
+  gr.addColorStop(1, 'rgba(255,200,120,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const glowTex = radialGlowTexture();
+
+const starGeo = new THREE.BufferGeometry();
+{
+  const N = 900, arr = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(THREE.MathUtils.lerp(0.06, 1, Math.random()));
+    const r = 460;
+    arr[i * 3] = r * Math.sin(ph) * Math.cos(th);
+    arr[i * 3 + 1] = r * Math.cos(ph);
+    arr[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+}
+const starMat = new THREE.PointsMaterial({
+  color: 0xcfe0ff, size: 1.6, sizeAttenuation: false,
+  transparent: true, opacity: 0, fog: false, depthWrite: false
+});
+const stars = new THREE.Points(starGeo, starMat);
+scene.add(stars);
+
+const sunGroup = new THREE.Group();
+const sunDiskMat = new THREE.MeshBasicMaterial({ color: 0xffcf8a, fog: false, transparent: true, toneMapped: false });
+sunGroup.add(new THREE.Mesh(new THREE.SphereGeometry(9, 20, 16), sunDiskMat));
+const sunGlowMat = new THREE.SpriteMaterial({
+  map: glowTex, color: 0xffb45e, transparent: true,
+  blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+});
+const sunGlow = new THREE.Sprite(sunGlowMat);
+sunGlow.scale.set(130, 130, 1);
+sunGroup.add(sunGlow);
+scene.add(sunGroup);
+
+const moonGroup = new THREE.Group();
+const moonMat = new THREE.MeshBasicMaterial({ color: 0xe8eef5, fog: false, transparent: true, opacity: 0, toneMapped: false });
+moonGroup.add(new THREE.Mesh(new THREE.SphereGeometry(7, 20, 16), moonMat));
+const moonGlowMat = new THREE.SpriteMaterial({
+  map: glowTex, color: 0x9fbcd8, transparent: true, opacity: 0,
+  blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+});
+const moonGlow = new THREE.Sprite(moonGlowMat);
+moonGlow.scale.set(46, 46, 1);
+moonGroup.add(moonGlow);
+moonGroup.position.copy(moonDirV).multiplyScalar(440);
+scene.add(moonGroup);
+
+/* ============================================================
+   Clouds
+============================================================ */
+const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 });
+const clouds = [];
+for (let i = 0; i < 6; i++) {
+  const grp = new THREE.Group();
+  const n = 4 + (i % 3);
+  for (let j = 0; j < n; j++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(3 + ((i * 7 + j * 13) % 4), 10, 8), cloudMat);
+    m.position.set((j - n / 2) * 3.4 + ((i + j) % 3), (j % 2) * 1.3, ((i * 5 + j * 3) % 3) - 1);
+    m.scale.set(1.7, 0.5, 1);
+    grp.add(m);
+  }
+  const ang = i * 1.05 + 0.4;
+  const rad = 90 + ((i * 37) % 70);
+  grp.position.set(Math.cos(ang) * rad, 45 + ((i * 23) % 30), Math.sin(ang) * rad);
+  grp.userData.v = 1.0 + ((i * 13) % 10) / 8;
+  scene.add(grp);
+  clouds.push(grp);
+}
+
+/* ============================================================
+   Ocean — custom GLSL wave shader with sun + beam reflections
+============================================================ */
+const waterUniforms = {
+  uTime:          { value: 0 },
+  uWaveIntensity: { value: 1.0 },
+  uDeep:          { value: new THREE.Color(0x1c3550) },
+  uShallow:       { value: new THREE.Color(0x3f6a86) },
+  uSkyCol:        { value: new THREE.Color(0xff9a63) },
+  uSunDir:        { value: new THREE.Vector3(0, 1, 0) },
+  uSunColor:      { value: new THREE.Color(0xff9a4d) },
+  uMoonDir:       { value: moonDirV.clone() },
+  uMoonSpec:      { value: 0 },
+  uSpecStrength:  { value: 1.6 },
+  uBeamStrength:  { value: 1.2 },
+  uLampPos:       { value: new THREE.Vector3(0, 15.5, 0) },
+  uBeamDir:       { value: new THREE.Vector3(1, 0, 0) },
+  uFoam:          { value: 0.55 },
+  uFogColor:      { value: new THREE.Color(0xf08a5a) },
+  uFogNear:       { value: 70 },
+  uFogFar:        { value: 340 }
+};
+
+const waterMat = new THREE.ShaderMaterial({
+  uniforms: waterUniforms,
+  vertexShader: /* glsl */`
+    uniform float uTime;
+    uniform float uWaveIntensity;
+    varying vec3 vWorldPos;
+    varying vec3 vNormalW;
+    varying float vHeight;
+
+    float waveH(vec2 p, float t) {
+      float h = 0.0;
+      h += sin(p.x * 0.075 + t * 0.90) * 0.55;
+      h += sin(p.y * 0.105 - t * 0.65) * 0.45;
+      h += sin((p.x + p.y) * 0.140 + t * 1.15) * 0.30;
+      h += sin((p.x - p.y) * 0.280 - t * 1.80) * 0.16;
+      h += sin(p.x * 0.85 + p.y * 0.60 + t * 2.40) * 0.07;
+      h += sin(p.x * 1.70 - p.y * 1.30 + t * 3.10) * 0.04;
+      return h;
+    }
+
+    void main() {
+      vec3 pos = position;
+      vec2 p = pos.xz;
+      float amp = uWaveIntensity;
+      float h = waveH(p, uTime) * amp;
+      pos.y += h;
+
+      float e = 0.65;
+      float hx = waveH(p + vec2(e, 0.0), uTime) * amp;
+      float hz = waveH(p + vec2(0.0, e), uTime) * amp;
+      vec3 n = normalize(vec3((h - hx) / e, 1.0, (h - hz) / e));
+
+      vHeight = h;
+      vec4 wp = modelMatrix * vec4(pos, 1.0);
+      vWorldPos = wp.xyz;
+      vNormalW = n;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform vec3 uDeep;
+    uniform vec3 uShallow;
+    uniform vec3 uSkyCol;
+    uniform vec3 uSunDir;
+    uniform vec3 uSunColor;
+    uniform vec3 uMoonDir;
+    uniform float uMoonSpec;
+    uniform float uSpecStrength;
+    uniform float uBeamStrength;
+    uniform vec3 uLampPos;
+    uniform vec3 uBeamDir;
+    uniform float uFoam;
+    uniform float uWaveIntensity;
+    uniform float uTime;
+    uniform vec3 uFogColor;
+    uniform float uFogNear;
+    uniform float uFogFar;
+    varying vec3 vWorldPos;
+    varying vec3 vNormalW;
+    varying float vHeight;
+
+    void main() {
+      vec3 N = normalize(vNormalW);
+      vec3 V = normalize(cameraPosition - vWorldPos);
+      vec3 L = normalize(uSunDir);
+
+      // base water colour by height
+      vec3 base = mix(uDeep, uShallow, smoothstep(-0.6, 0.9, vHeight / max(uWaveIntensity, 0.001)));
+
+      // fresnel sky reflection
+      float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+      vec3 col = mix(base, uSkyCol, clamp(fres, 0.0, 1.0) * 0.85);
+
+      // sun: broad sheen + tight glitter path
+      vec3 H = normalize(L + V);
+      float ndh = max(dot(N, H), 0.0);
+      col += uSunColor * (pow(ndh, 90.0) * 0.35 + pow(ndh, 500.0) * 1.25) * uSpecStrength;
+
+      // moonlight glint at night
+      vec3 Hm = normalize(normalize(uMoonDir) + V);
+      col += vec3(0.65, 0.75, 0.95) * pow(max(dot(N, Hm), 0.0), 300.0) * uMoonSpec;
+
+      // rotating lighthouse beam reflection on the water
+      vec3 toLamp = uLampPos - vWorldPos;
+      float d = length(toLamp);
+      vec3 Ld = toLamp / max(d, 0.001);
+      vec3 flatL = normalize(vec3(Ld.x, 0.0, Ld.z) + vec3(0.00001, 0.0, 0.0));
+      float a1 = smoothstep(0.80, 0.99, dot(flatL, uBeamDir));
+      float a2 = smoothstep(0.80, 0.99, dot(flatL, -uBeamDir));
+      float align = max(a1, a2);
+      vec3 Hb = normalize(Ld + V);
+      float bs = pow(max(dot(N, Hb), 0.0), 120.0) * align * uBeamStrength / (1.0 + d * 0.03);
+      col += vec3(1.0, 0.85, 0.55) * bs;
+
+      // crest foam (broken up so long swells read as streaks, not slabs)
+      float wn = vHeight / max(uWaveIntensity, 0.001);
+      float foam = smoothstep(0.65, 1.15, wn) * uFoam;
+      foam *= 0.55 + 0.45 * sin(vWorldPos.x * 0.55 + vWorldPos.z * 0.75 - uTime * 1.6);
+      col = mix(col, vec3(0.92, 0.96, 0.98), clamp(foam, 0.0, 1.0) * 0.5);
+
+      // manual fog so the ocean matches the scene fog
+      float fogDist = length(cameraPosition - vWorldPos);
+      float fogF = smoothstep(uFogNear, uFogFar, fogDist);
+      col = mix(col, uFogColor, fogF);
+
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }
+  `
+});
+
+const seaGeo = new THREE.PlaneGeometry(700, 700, 220, 220);
+seaGeo.rotateX(-Math.PI / 2);
+const sea = new THREE.Mesh(seaGeo, waterMat);
+scene.add(sea);
+
+/* ============================================================
+   Rocky island
+============================================================ */
+function makeRockGeo(r, seed, squash) {
+  const geo = new THREE.IcosahedronGeometry(r, 1);
+  const p = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = Math.sin(v.x * 1.9 + seed) * Math.sin(v.y * 2.3 + seed * 1.7) * Math.sin(v.z * 2.1 + seed * 0.6)
+            + 0.5 * Math.sin((v.x + v.z) * 3.1 + seed * 2.2);
+    v.multiplyScalar(1 + n * 0.16);
+    p.setXYZ(i, v.x, v.y * squash, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const rockMats = [0x55504b, 0x4a453f, 0x5d564e].map(c =>
+  new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true }));
+
+const islandSpecs = [
+  [0, -0.4, 0, 5.8, 0.42], [4.2, 0.1, 1.2, 2.6, 0.6], [-4.5, 0.2, 1.8, 3.0, 0.55],
+  [2.2, 0.1, -4.6, 3.2, 0.5], [-3.2, 0.2, -4.2, 2.4, 0.6], [5.2, 0.0, -1.2, 2.0, 0.5],
+  [-6.4, 0.1, -1.0, 2.2, 0.55], [0.4, 0.1, 5.2, 2.4, 0.5], [5.6, 0.5, 2.2, 1.8, 0.6],
+  [8.2, -0.2, 3.4, 1.1, 0.6], [-7.5, -0.1, 4.5, 1.1, 0.6], [7.5, -0.2, -4.2, 1.3, 0.6]
+];
+islandSpecs.forEach((s, i) => {
+  const m = new THREE.Mesh(makeRockGeo(s[3], i * 3.7 + 1.3, s[4]), rockMats[i % 3]);
+  m.position.set(s[0], s[1], s[2]);
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+});
+const stackSpecs = [[24, -0.6, -14, 2.2], [-21, -0.5, 17, 2.6], [19, -0.7, 21, 1.8], [-27, -0.6, -9, 2.0], [30, -0.4, 8, 1.6]];
+stackSpecs.forEach((s, i) => {
+  const m = new THREE.Mesh(makeRockGeo(s[3], i * 5.1 + 9.2, 0.75), rockMats[(i + 1) % 3]);
+  m.position.set(s[0], s[1], s[2]);
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+});
+
+/* ============================================================
+   Lighthouse (red & white stripes via generated canvas texture)
+============================================================ */
+function stripeTexture() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 512;
+  const g = c.getContext('2d');
+  const bands = 7;
+  for (let i = 0; i < bands; i++) {
+    g.fillStyle = (i % 2 === 0) ? '#f4f1ea' : '#d63c2f';
+    g.fillRect(0, i * c.height / bands, c.width, c.height / bands + 1);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+const lighthouse = new THREE.Group();
+scene.add(lighthouse);
+
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x2f3338, roughness: 0.6, metalness: 0.35 });
+const roofMat = new THREE.MeshStandardMaterial({ color: 0x8c2f26, roughness: 0.7 });
+
+// plinth
+const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.7, 1.0, 24),
+  new THREE.MeshStandardMaterial({ color: 0x6b6560, roughness: 1 }));
+plinth.position.y = 1.7;
+plinth.castShadow = plinth.receiveShadow = true;
+lighthouse.add(plinth);
+
+// striped tower
+const tower = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.55, 2.3, 12, 32),
+  new THREE.MeshStandardMaterial({ map: stripeTexture(), roughness: 0.85 }));
+tower.position.y = 8.2;
+tower.castShadow = tower.receiveShadow = true;
+lighthouse.add(tower);
+
+// gallery platform + railing
+const gallery = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 1.95, 0.24, 28), darkMat);
+gallery.position.y = 14.32;
+gallery.castShadow = true;
+lighthouse.add(gallery);
+
+const rail = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.035, 8, 36), darkMat);
+rail.rotation.x = Math.PI / 2;
+rail.position.y = 15.0;
+lighthouse.add(rail);
+for (let i = 0; i < 8; i++) {
+  const a = i / 8 * Math.PI * 2;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.56, 6), darkMat);
+  post.position.set(Math.cos(a) * 1.85, 14.72, Math.sin(a) * 1.85);
+  lighthouse.add(post);
+}
+
+// lantern room
+const lanternBase = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.45, 0.22, 24), darkMat);
+lanternBase.position.y = 14.55;
+lighthouse.add(lanternBase);
+
+const glassMat = new THREE.MeshStandardMaterial({
+  color: 0x9fc8e8, transparent: true, opacity: 0.28,
+  roughness: 0.15, metalness: 0.1, side: THREE.DoubleSide
+});
+const glass = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 1.7, 20, 1, true), glassMat);
+glass.position.y = 15.51;
+lighthouse.add(glass);
+
+for (let i = 0; i < 6; i++) {
+  const a = i / 6 * Math.PI * 2;
+  const mull = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.7, 0.05), darkMat);
+  mull.position.set(Math.cos(a) * 1.12, 15.51, Math.sin(a) * 1.12);
+  lighthouse.add(mull);
+}
+const ringTop = new THREE.Mesh(new THREE.TorusGeometry(1.14, 0.035, 8, 28), darkMat);
+ringTop.rotation.x = Math.PI / 2; ringTop.position.y = 16.36;
+lighthouse.add(ringTop);
+const ringBot = ringTop.clone(); ringBot.position.y = 14.66;
+lighthouse.add(ringBot);
+
+// lamp bulb
+const bulbMat = new THREE.MeshStandardMaterial({ color: 0xffe9c0, emissive: 0xffcf7d, emissiveIntensity: 1 });
+const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), bulbMat);
+bulb.position.y = 15.5;
+lighthouse.add(bulb);
+
+// roof + finial
+const roof = new THREE.Mesh(new THREE.ConeGeometry(1.5, 1.3, 24), roofMat);
+roof.position.y = 17.01;
+roof.castShadow = true;
+lighthouse.add(roof);
+const finial = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), darkMat);
+finial.position.y = 17.72;
+lighthouse.add(finial);
+
+// door (faces the pier, +X)
+const door = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.5, 0.85),
+  new THREE.MeshStandardMaterial({ color: 0x30363c, roughness: 0.8 }));
+door.position.set(2.22, 2.95, 0);
+lighthouse.add(door);
+
+// lit windows up the tower
+const windowMat = new THREE.MeshStandardMaterial({
+  color: 0x2a1f14, emissive: 0xffa64d, emissiveIntensity: 0.9, roughness: 0.4
+});
+[[6.5, 0.6], [9.5, 2.6], [12.5, 4.6]].forEach(([y, ang]) => {
+  const r = 2.3 - (y - 2.2) * (0.75 / 12);
+  const w = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.55), windowMat);
+  w.position.set(Math.sin(ang) * (r + 0.02), y, Math.cos(ang) * (r + 0.02));
+  w.rotation.y = ang;
+  lighthouse.add(w);
+});
+
+/* ---- rotating beam (visible cones + spot lights) ---- */
+const beamGroup = new THREE.Group();
+beamGroup.position.set(0, 15.5, 0);
+scene.add(beamGroup);
+
+function beamTexture() {
+  const c = document.createElement('canvas'); c.width = 2; c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 128);
+  gr.addColorStop(0, 'rgba(255,235,190,1)');
+  gr.addColorStop(0.55, 'rgba(255,225,160,0.35)');
+  gr.addColorStop(1, 'rgba(255,220,150,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 2, 128);
+  return new THREE.CanvasTexture(c);
+}
+const beamMat = new THREE.MeshBasicMaterial({
+  map: beamTexture(), color: 0xffe6b0, transparent: true, opacity: 0.16,
+  blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false
+});
+const beamGeo = new THREE.ConeGeometry(2.8, 55, 24, 1, true);
+beamGeo.translate(0, -27.5, 0);            // apex at origin
+const beamA = new THREE.Mesh(beamGeo, beamMat);
+beamA.rotation.z = Math.PI / 2;            // extends +X
+beamA.renderOrder = 2;
+beamGroup.add(beamA);
+const beamB = new THREE.Mesh(beamGeo, beamMat);
+beamB.rotation.z = -Math.PI / 2;           // extends -X
+beamB.renderOrder = 2;
+beamGroup.add(beamB);
+
+const spotA = new THREE.SpotLight(0xffe2a8, 120, 300, 0.11, 0.55, 0.7);
+spotA.position.set(0, 0, 0);
+spotA.target.position.set(60, -4, 0);
+beamGroup.add(spotA); beamGroup.add(spotA.target);
+const spotB = new THREE.SpotLight(0xffe2a8, 120, 300, 0.11, 0.55, 0.7);
+spotB.position.set(0, 0, 0);
+spotB.target.position.set(-60, -4, 0);
+beamGroup.add(spotB); beamGroup.add(spotB.target);
+
+const lampGlow = new THREE.PointLight(0xffd9a0, 8, 40, 1.5);
+lampGlow.position.set(0, 15.5, 0);
+scene.add(lampGlow);
+
+/* ============================================================
+   Keeper's cottage
+============================================================ */
+const house = new THREE.Group();
+house.position.set(-5.4, 0, 3.8);
+house.rotation.y = 0.85;
+scene.add(house);
+
+const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 3.1, 1.8, 20),
+  new THREE.MeshStandardMaterial({ color: 0x57504a, roughness: 1, flatShading: true }));
+pad.position.y = 1.35;
+pad.receiveShadow = pad.castShadow = true;
+house.add(pad);
+
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf2e8d5, roughness: 0.9 });
+const houseBody = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.9, 2.3), bodyMat);
+houseBody.position.y = 3.2;
+houseBody.castShadow = houseBody.receiveShadow = true;
+house.add(houseBody);
+
+// prism roof
+const roofShape = new THREE.Shape();
+roofShape.moveTo(-1.9, 0); roofShape.lineTo(1.9, 0); roofShape.lineTo(0, 1.05); roofShape.closePath();
+const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 2.9, bevelEnabled: false });
+roofGeo.translate(0, 0, -1.45);
+const houseRoof = new THREE.Mesh(roofGeo, new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.85 }));
+houseRoof.position.y = 4.15;
+houseRoof.castShadow = true;
+house.add(houseRoof);
+
+const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.3, 0.4),
+  new THREE.MeshStandardMaterial({ color: 0x6e4a3a, roughness: 1 }));
+chimney.position.set(0.8, 4.9, -0.4);
+chimney.castShadow = true;
+house.add(chimney);
+
+const houseDoor = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.2, 0.08),
+  new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.9 }));
+houseDoor.position.set(0, 2.85, 1.16);
+house.add(houseDoor);
+
+function cottageWindow(x, y, z, ry) {
+  const frame = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72),
+    new THREE.MeshStandardMaterial({ color: 0x2c2620, roughness: 0.9 }));
+  frame.position.set(x, y, z); frame.rotation.y = ry;
+  house.add(frame);
+  const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.55), windowMat);
+  const off = 0.012;
+  pane.position.set(x + Math.sin(ry) * off, y, z + Math.cos(ry) * off);
+  pane.rotation.y = ry;
+  house.add(pane);
+}
+cottageWindow(-0.85, 3.5, 1.155, 0);
+cottageWindow(0.85, 3.5, 1.155, 0);
+cottageWindow(1.605, 3.4, 0, Math.PI / 2);
+
+const houseLight = new THREE.PointLight(0xffa64d, 10, 18, 1.2);
+houseLight.position.set(0, 3.4, 0.4);
+house.add(houseLight);
+
+/* ============================================================
+   Wooden pier
+============================================================ */
+const pier = new THREE.Group();
+scene.add(pier);
+const woodMatA = new THREE.MeshStandardMaterial({ color: 0x6e5842, roughness: 0.95 });
+const woodMatB = new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.95 });
+const postMat = new THREE.MeshStandardMaterial({ color: 0x4f3f30, roughness: 1 });
+
+for (const zz of [2 - 0.78, 2 + 0.78]) {
+  const s = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.14, 0.18), postMat);
+  s.position.set(10.7, 1.38, zz);
+  s.castShadow = true;
+  pier.add(s);
+}
+for (let i = 0; i < 19; i++) {
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.09, 0.46), i % 2 ? woodMatA : woodMatB);
+  plank.position.set(6.0 + i * 0.52, 1.5, 2);
+  plank.castShadow = plank.receiveShadow = true;
+  pier.add(plank);
+}
+for (const px of [6.2, 8.8, 11.4, 14.0, 15.3]) {
+  for (const zz of [2 - 0.78, 2 + 0.78]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 3.9, 8), postMat);
+    post.position.set(px, -0.5, zz);
+    post.castShadow = true;
+    pier.add(post);
+  }
+}
+const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.4, 10), postMat);
+bollard.position.set(15.2, 1.72, 2);
+bollard.castShadow = true;
+pier.add(bollard);
+
+/* ============================================================
+   Fishing boat (bobbing)
+============================================================ */
+const boat = new THREE.Group();
+boat.position.set(16.8, 0.08, 3.8);
+boat.rotation.y = -0.15;
+scene.add(boat);
+
+{
+  const hs = new THREE.Shape();
+  hs.moveTo(1.7, 0);
+  hs.quadraticCurveTo(1.2, 0.45, 0.2, 0.6);
+  hs.lineTo(-1.2, 0.6);
+  hs.quadraticCurveTo(-1.65, 0.55, -1.6, 0.25);
+  hs.lineTo(-1.6, -0.25);
+  hs.quadraticCurveTo(-1.65, -0.55, -1.2, -0.6);
+  hs.lineTo(0.2, -0.6);
+  hs.quadraticCurveTo(1.2, -0.45, 1.7, 0);
+  const hullGeo = new THREE.ExtrudeGeometry(hs, { depth: 0.7, bevelEnabled: false });
+  hullGeo.rotateX(-Math.PI / 2);
+  hullGeo.rotateY(-Math.PI / 2);
+  hullGeo.translate(0, -0.35, 0);
+  const hull = new THREE.Mesh(hullGeo, new THREE.MeshStandardMaterial({ color: 0x8c3b2e, roughness: 0.8 }));
+  hull.castShadow = true;
+  boat.add(hull);
+}
+const deck = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 1.0),
+  new THREE.MeshStandardMaterial({ color: 0xd8cbb0, roughness: 0.9 }));
+deck.position.y = 0.28;
+boat.add(deck);
+const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 0.85),
+  new THREE.MeshStandardMaterial({ color: 0xf0ead8, roughness: 0.85 }));
+cabin.position.set(-0.55, 0.55, 0);
+cabin.castShadow = true;
+boat.add(cabin);
+const cabinWin = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.24), windowMat);
+cabinWin.position.set(-0.55, 0.58, 0.435);
+boat.add(cabinWin);
+const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.8, 8),
+  new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.9 }));
+mast.position.set(0.5, 1.1, 0);
+boat.add(mast);
+const pennant = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 0.16),
+  new THREE.MeshStandardMaterial({ color: 0xe8722a, roughness: 0.8, side: THREE.DoubleSide }));
+pennant.position.set(0.68, 1.9, 0);
+boat.add(pennant);
+
+/* ============================================================
+   Seagulls (circling, flapping)
+============================================================ */
+function makeSeagull() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0xf2f4f6, roughness: 0.9 });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), mat);
+  body.scale.set(0.8, 0.75, 1.9);
+  g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), mat);
+  head.position.set(0, 0.06, 0.3);
+  g.add(head);
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 6),
+    new THREE.MeshStandardMaterial({ color: 0xe8a13a, roughness: 0.7 }));
+  beak.rotation.x = Math.PI / 2;
+  beak.position.set(0, 0.05, 0.42);
+  g.add(beak);
+
+  const wingMat = new THREE.MeshStandardMaterial({ color: 0xe8eaee, roughness: 0.9, side: THREE.DoubleSide });
+  const wingGeo = new THREE.BoxGeometry(0.62, 0.02, 0.2);
+  wingGeo.translate(0.31, 0, 0);
+  const wr = new THREE.Group(); wr.position.set(0.08, 0.05, 0);
+  wr.add(new THREE.Mesh(wingGeo, wingMat));
+  g.add(wr);
+  const wl = new THREE.Group(); wl.position.set(-0.08, 0.05, 0); wl.scale.x = -1;
+  wl.add(new THREE.Mesh(wingGeo, wingMat));
+  g.add(wl);
+
+  g.scale.setScalar(1.4);
+  g.rotation.order = 'YXZ';
+  scene.add(g);
+  return { group: g, wr, wl };
+}
+const gullDefs = [
+  { r: 11.0, h: 8.5,  s: 0.32,  p: 0.0 },
+  { r: 14.0, h: 10.5, s: -0.26, p: 2.1 },
+  { r: 17.0, h: 12.5, s: 0.22,  p: 4.0 },
+  { r: 12.5, h: 13.5, s: -0.30, p: 5.2 }
+];
+const gulls = gullDefs.map(d => Object.assign(makeSeagull(), d));
+
+/* ============================================================
+   Time-of-day presets + smooth transitions
+============================================================ */
+const PRESETS = {
+  afternoon: {
+    sky: 0x9fd2e8, fog: 0xbfe0ee, fogNear: 90, fogFar: 420,
+    sunEl: 38, sunColor: 0xfff2d0, sunIntensity: 2.6, hemi: 0.9,
+    waterDeep: 0x11586e, waterShallow: 0x2e8fa0, waterSky: 0xcfe9f4,
+    spec: 1.0, beamWater: 0.35,
+    beamOpacity: 0.06, lamp: 40, windowGlow: 0.05, houseLight: 0,
+    stars: 0, sunScale: 1.0, sunOpacity: 1, moon: 0,
+    cloudColor: 0xffffff, cloudOpacity: 0.4, exposure: 1.05, wave: 0.8
+  },
+  sunset: {
+    sky: 0xff9e63, fog: 0xf08a5a, fogNear: 70, fogFar: 340,
+    sunEl: 6, sunColor: 0xff9a4d, sunIntensity: 2.2, hemi: 0.55,
+    waterDeep: 0x1c3550, waterShallow: 0x3f6a86, waterSky: 0xff9a63,
+    spec: 1.6, beamWater: 1.2,
+    beamOpacity: 0.16, lamp: 140, windowGlow: 0.9, houseLight: 10,
+    stars: 0, sunScale: 1.7, sunOpacity: 1, moon: 0,
+    cloudColor: 0xffb08a, cloudOpacity: 0.5, exposure: 1.1, wave: 1.0
+  },
+  night: {
+    sky: 0x0a1220, fog: 0x0b1422, fogNear: 45, fogFar: 230,
+    sunEl: -8, sunColor: 0x8fb3d9, sunIntensity: 0.25, hemi: 0.28,
+    waterDeep: 0x04101c, waterShallow: 0x0b2436, waterSky: 0x16283c,
+    spec: 0.25, beamWater: 2.6,
+    beamOpacity: 0.34, lamp: 420, windowGlow: 1.8, houseLight: 26,
+    stars: 1, sunScale: 1.0, sunOpacity: 0, moon: 1,
+    cloudColor: 0x2a3644, cloudOpacity: 0.8, exposure: 0.95, wave: 1.7
+  }
+};
+
+const COLOR_KEYS = new Set(['sky', 'fog', 'sunColor', 'waterDeep', 'waterShallow', 'waterSky', 'cloudColor']);
+function makeState(p) {
+  const s = {};
+  for (const k in p) s[k] = COLOR_KEYS.has(k) ? new THREE.Color(p[k]) : p[k];
+  return s;
+}
+let cur = makeState(PRESETS.sunset);
+let targetState = makeState(PRESETS.sunset);
+const LERP_KEYS = Object.keys(PRESETS.sunset);
+
+function applyCur() {
+  scene.background.copy(cur.sky);
+  scene.fog.color.copy(cur.fog);
+  scene.fog.near = cur.fogNear;
+  scene.fog.far = cur.fogFar;
+
+  const el = THREE.MathUtils.degToRad(cur.sunEl);
+  sunDirV.set(Math.cos(el) * Math.cos(AZ), Math.sin(el), Math.cos(el) * Math.sin(AZ));
+
+  const lightDir = (cur.sunEl > -1) ? sunDirV : moonDirV;
+  sunLight.position.copy(lightDir).multiplyScalar(140);
+  sunLight.color.copy(cur.sunColor);
+  sunLight.intensity = cur.sunIntensity;
+  hemi.intensity = cur.hemi;
+  hemi.color.copy(cur.sky);
+
+  sunGroup.position.copy(sunDirV).multiplyScalar(440);
+  sunGroup.scale.setScalar(Math.max(cur.sunScale, 0.001));
+  sunDiskMat.opacity = cur.sunOpacity;
+  sunGlowMat.opacity = cur.sunOpacity * 0.9;
+  sunGroup.visible = cur.sunOpacity > 0.01;
+
+  moonMat.opacity = cur.moon;
+  moonGlowMat.opacity = cur.moon * 0.7;
+  moonGroup.visible = cur.moon > 0.01;
+
+  starMat.opacity = cur.stars;
+  stars.visible = cur.stars > 0.01;
+
+  const wu = waterUniforms;
+  wu.uSunDir.value.copy(sunDirV);
+  wu.uSunColor.value.copy(cur.sunColor);
+  wu.uDeep.value.copy(cur.waterDeep);
+  wu.uShallow.value.copy(cur.waterShallow);
+  wu.uSkyCol.value.copy(cur.waterSky);
+  wu.uSpecStrength.value = cur.spec;
+  wu.uBeamStrength.value = cur.beamWater;
+  wu.uMoonSpec.value = cur.moon * 0.8;
+  wu.uFogColor.value.copy(cur.fog);
+  wu.uFogNear.value = cur.fogNear;
+  wu.uFogFar.value = cur.fogFar;
+
+  beamMat.opacity = cur.beamOpacity;
+  lampGlow.intensity = Math.max(cur.lamp * 0.06, 0.5);
+  bulbMat.emissiveIntensity = 0.4 + Math.min(cur.lamp / 200, 2.5);
+
+  windowMat.emissiveIntensity = cur.windowGlow;
+  houseLight.intensity = cur.houseLight;
+
+  cloudMat.color.copy(cur.cloudColor);
+  cloudMat.opacity = cur.cloudOpacity;
+  cloudMat.emissive.copy(cur.cloudColor).multiplyScalar(0.5);
+
+  renderer.toneMappingExposure = cur.exposure;
+}
+
+/* ============================================================
+   UI wiring
+============================================================ */
+const waveSlider = document.getElementById('waveSlider');
+const waveVal = document.getElementById('waveVal');
+const panel = document.getElementById('panel');
+const showBtn = document.getElementById('showBtn');
+
+waveSlider.addEventListener('input', () => {
+  waveVal.textContent = (+waveSlider.value).toFixed(2);
+});
+
+document.querySelectorAll('#presetBtns button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#presetBtns button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const name = btn.dataset.preset;
+    targetState = makeState(PRESETS[name]);
+    const w = PRESETS[name].wave;
+    waveSlider.value = w;
+    waveVal.textContent = (+w).toFixed(2);
+  });
+});
+
+document.getElementById('hideBtn').addEventListener('click', () => {
+  panel.style.display = 'none';
+  showBtn.style.display = 'block';
+});
+showBtn.addEventListener('click', () => {
+  panel.style.display = 'block';
+  showBtn.style.display = 'none';
+});
+
+/* ============================================================
+   Animation loop
+============================================================ */
+const clock = new THREE.Clock();
+let beamAngle = 0;
+let firstFrame = true;
+
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  // smooth transition toward the active preset
+  const k = 1 - Math.exp(-dt * 1.8);
+  for (const key of LERP_KEYS) {
+    const a = cur[key], b = targetState[key];
+    if (a instanceof THREE.Color) a.lerp(b, k);
+    else cur[key] = a + (b - a) * k;
+  }
+  applyCur();
+
+  const wave = parseFloat(waveSlider.value);
+  waterUniforms.uTime.value = t;
+  waterUniforms.uWaveIntensity.value = wave;
+
+  // rotating lighthouse beam
+  beamAngle += dt * 0.45;
+  beamGroup.rotation.y = beamAngle;
+  waterUniforms.uBeamDir.value.set(Math.cos(beamAngle), 0, -Math.sin(beamAngle));
+  const flick = 1 + Math.sin(t * 11.3) * 0.04 + Math.sin(t * 23.7) * 0.03;
+  spotA.intensity = spotB.intensity = cur.lamp * flick;
+
+  // bobbing fishing boat
+  boat.position.y = 0.16 + (Math.sin(t * 0.8) * 0.10 + Math.sin(t * 1.7 + 1) * 0.04) * wave;
+  boat.rotation.z = Math.sin(t * 0.7 + 0.5) * 0.045 * wave;
+  boat.rotation.x = Math.sin(t * 1.1 + 2) * 0.05 * wave;
+
+  // circling seagulls
+  for (let i = 0; i < gulls.length; i++) {
+    const g = gulls[i];
+    const a = t * g.s + g.p;
+    g.group.position.set(
+      Math.cos(a) * g.r,
+      g.h + Math.sin(t * 1.1 + g.p) * 0.7,
+      Math.sin(a) * g.r
+    );
+    g.group.rotation.y = Math.atan2(-Math.sin(a) * g.s, Math.cos(a) * g.s);
+    g.group.rotation.z = 0.25;
+    const flap = Math.sin(t * 7 + i * 2.1) * 0.6;
+    g.wr.rotation.z = flap;
+    g.wl.rotation.z = -flap;
+  }
+
+  // drifting clouds + slow star rotation
+  for (const c of clouds) {
+    c.position.x += c.userData.v * dt;
+    if (c.position.x > 220) c.position.x = -220;
+  }
+  stars.rotation.y += dt * 0.005;
+
+  controls.update();
+  renderer.render(scene, camera);
+
+  if (firstFrame) {
+    firstFrame = false;
+    const l = document.getElementById('loading');
+    if (l) l.remove();
+  }
+}
+renderer.setAnimationLoop(animate);
+
+// safety net: never leave the loading overlay up if frames stall
+setTimeout(() => {
+  const l = document.getElementById('loading');
+  if (l && l.textContent.indexOf('Loading') === 0) l.remove();
+}, 4000);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,1166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>North Sea Lighthouse</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #07111d; }
+    body { color: #f5f1e8; }
+    #app, #app canvas { display: block; width: 100%; height: 100%; }
+    #app canvas { touch-action: none; cursor: grab; }
+    #app canvas:active { cursor: grabbing; }
+    .hud {
+      position: fixed;
+      z-index: 5;
+      transition: opacity .35s ease, transform .35s ease;
+    }
+    #titleCard {
+      top: 28px;
+      left: 30px;
+      pointer-events: none;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, .35);
+    }
+    .eyebrow {
+      color: #efbd7d;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: .22em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 8px 0 5px;
+      font-size: 25px;
+      font-weight: 400;
+      letter-spacing: -.035em;
+    }
+    #titleCard p {
+      margin: 0;
+      color: rgba(245, 241, 232, .68);
+      font-size: 12px;
+      letter-spacing: .01em;
+    }
+    .panel {
+      top: 26px;
+      right: 26px;
+      width: 278px;
+      padding: 18px;
+      border: 1px solid rgba(255, 255, 255, .15);
+      border-radius: 16px;
+      background: linear-gradient(145deg, rgba(13, 25, 38, .82), rgba(13, 22, 33, .62));
+      box-shadow: 0 18px 55px rgba(0, 0, 0, .22);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    .panel-header { display: flex; align-items: center; justify-content: space-between; }
+    .panel-title { font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #efbd7d;
+      box-shadow: 0 0 12px rgba(239, 189, 125, .8);
+    }
+    .control { margin-top: 19px; }
+    .control-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .control-label label { color: rgba(245, 241, 232, .82); font-size: 11px; }
+    .control-label output { color: #efbd7d; font-size: 11px; font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      width: 100%;
+      height: 20px;
+      margin: 7px 0 0;
+      padding: 0;
+      appearance: none;
+      -webkit-appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 3px;
+      border-radius: 4px;
+      background: linear-gradient(90deg, #d9a45f, #7895a8);
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      width: 14px;
+      height: 14px;
+      margin-top: -5.5px;
+      appearance: none;
+      -webkit-appearance: none;
+      border: 2px solid #d9a45f;
+      border-radius: 50%;
+      background: #f5e7d1;
+      box-shadow: 0 0 0 3px rgba(217, 164, 95, .12);
+    }
+    input[type="range"]::-moz-range-track {
+      height: 3px;
+      border-radius: 4px;
+      background: linear-gradient(90deg, #d9a45f, #7895a8);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 11px;
+      height: 11px;
+      border: 2px solid #d9a45f;
+      border-radius: 50%;
+      background: #f5e7d1;
+    }
+    input[type="range"]:focus-visible { outline: 2px solid #efbd7d; outline-offset: 4px; border-radius: 4px; }
+    .ticks { display: flex; justify-content: space-between; gap: 5px; margin-top: 1px; }
+    .ticks span { color: rgba(245, 241, 232, .43); font-size: 9px; white-space: nowrap; }
+    .hide-button, #showUI {
+      border: 1px solid rgba(255, 255, 255, .18);
+      border-radius: 8px;
+      color: #f5f1e8;
+      background: rgba(255, 255, 255, .07);
+      cursor: pointer;
+      font: inherit;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      transition: background .2s ease, border-color .2s ease;
+    }
+    .hide-button { width: 100%; margin-top: 19px; padding: 9px 12px; }
+    .hide-button:hover, #showUI:hover { background: rgba(239, 189, 125, .16); border-color: rgba(239, 189, 125, .55); }
+    #hint {
+      bottom: 25px;
+      left: 30px;
+      color: rgba(245, 241, 232, .58);
+      font-size: 11px;
+      letter-spacing: .02em;
+      pointer-events: none;
+      text-shadow: 0 2px 12px rgba(0, 0, 0, .5);
+    }
+    #showUI {
+      position: fixed;
+      z-index: 8;
+      top: 24px;
+      right: 24px;
+      display: none;
+      padding: 10px 13px;
+    }
+    body.ui-hidden #titleCard,
+    body.ui-hidden #controlPanel,
+    body.ui-hidden #hint { opacity: 0; pointer-events: none; transform: translateY(-6px); }
+    body.ui-hidden #showUI { display: block; }
+    #errorMessage {
+      position: fixed;
+      z-index: 20;
+      top: 50%;
+      left: 50%;
+      width: min(420px, calc(100% - 40px));
+      padding: 20px;
+      transform: translate(-50%, -50%);
+      border: 1px solid rgba(255, 255, 255, .2);
+      border-radius: 12px;
+      background: rgba(10, 18, 28, .94);
+      color: #f5f1e8;
+      font-size: 14px;
+      line-height: 1.5;
+      text-align: center;
+    }
+    [hidden] { display: none !important; }
+    @media (max-width: 640px) {
+      #titleCard { top: 19px; left: 18px; }
+      h1 { font-size: 21px; }
+      #titleCard p { max-width: 230px; line-height: 1.4; }
+      .panel { top: auto; right: 16px; bottom: 18px; left: 16px; width: auto; padding: 14px 16px; }
+      .control { margin-top: 13px; }
+      .hide-button { margin-top: 13px; }
+      #hint { display: none; }
+      #showUI { top: 17px; right: 17px; }
+    }
+  </style>
+</head>
+<body>
+  <main id="app" aria-label="Interactive 3D North Sea lighthouse scene"></main>
+
+  <header id="titleCard" class="hud">
+    <div class="eyebrow">North Sea · 54° N</div>
+    <h1>North Sea Lighthouse</h1>
+    <p>An interactive coastal study</p>
+  </header>
+
+  <aside id="controlPanel" class="hud panel" aria-label="Scene controls">
+    <div class="panel-header">
+      <span class="panel-title">Scene controls</span>
+      <span class="live-dot" aria-hidden="true"></span>
+    </div>
+    <div class="control">
+      <div class="control-label">
+        <label for="waveIntensity">Wave intensity</label>
+        <output id="waveValue" for="waveIntensity">1.00x</output>
+      </div>
+      <input id="waveIntensity" type="range" min="0.20" max="1.80" step="0.05" value="1.00" aria-label="Wave intensity">
+    </div>
+    <div class="control">
+      <div class="control-label">
+        <label for="timeOfDay">Time of day</label>
+        <output id="timeValue" for="timeOfDay">Sunset</output>
+      </div>
+      <input id="timeOfDay" type="range" min="0" max="2" step="1" value="1" aria-label="Time of day">
+      <div class="ticks" aria-hidden="true">
+        <span>Afternoon</span><span>Sunset</span><span>Stormy Night</span>
+      </div>
+    </div>
+    <button id="hideUI" class="hide-button" type="button">Hide UI</button>
+  </aside>
+
+  <div id="hint" class="hud">Drag to orbit · Scroll to zoom · Right-drag to pan · H to hide controls</div>
+  <button id="showUI" type="button" aria-hidden="true">Show UI</button>
+  <div id="errorMessage" role="alert" hidden></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    const debug = window.__dbg = {
+      frames: 0,
+      errs: 0,
+      ready: false,
+      mode: 'sunset',
+      wave: 1,
+      boatY: 0,
+      beamAngle: 0,
+      gullCount: 5
+    };
+    const errorMessage = document.getElementById('errorMessage');
+    function showError(message) {
+      errorMessage.textContent = message;
+      errorMessage.hidden = false;
+    }
+    window.addEventListener('error', function () {
+      debug.errs += 1;
+      if (!debug.ready) showError('The scene could not start. Check your connection and reload.');
+    });
+    window.addEventListener('unhandledrejection', function () {
+      debug.errs += 1;
+      if (!debug.ready) showError('The scene could not start. Check your connection and reload.');
+    });
+
+    if (!window.THREE || !window.THREE.OrbitControls) {
+      showError('The 3D library could not be loaded. Check your internet connection and reload.');
+      return;
+    }
+
+    try {
+      const container = document.getElementById('app');
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0xa47778, 0.005);
+
+      const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+      camera.position.set(23, 14, 27);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.0;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.target.set(0, 4.2, 0);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.065;
+      controls.minDistance = 11;
+      controls.maxDistance = 88;
+      controls.minPolarAngle = 0.12;
+      controls.maxPolarAngle = Math.PI * 0.49;
+      controls.enablePan = true;
+      controls.update();
+
+      let seed = 19427;
+      function random() {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      }
+      function standard(color, roughness, metalness) {
+        return new THREE.MeshStandardMaterial({
+          color: color,
+          roughness: roughness === undefined ? 0.82 : roughness,
+          metalness: metalness || 0
+        });
+      }
+      function addMesh(geometry, material, parent, shadows) {
+        const object = new THREE.Mesh(geometry, material);
+        parent = parent || scene;
+        if (shadows !== false) {
+          object.castShadow = true;
+          object.receiveShadow = true;
+        }
+        parent.add(object);
+        return object;
+      }
+      function addBox(width, height, depth, material, x, y, z, parent) {
+        const object = addMesh(new THREE.BoxGeometry(width, height, depth), material, parent);
+        object.position.set(x, y, z);
+        return object;
+      }
+      function addCylinder(radiusTop, radiusBottom, height, material, x, y, z, parent, segments) {
+        const object = addMesh(new THREE.CylinderGeometry(radiusTop, radiusBottom, height, segments || 24), material, parent);
+        object.position.set(x, y, z);
+        return object;
+      }
+      function addLine(points, color, parent) {
+        const geometry = new THREE.BufferGeometry().setFromPoints(points);
+        const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: color, transparent: true, opacity: 0.75 }));
+        (parent || scene).add(line);
+        return line;
+      }
+      function beamBetween(start, end, radius, material, parent) {
+        const direction = new THREE.Vector3().subVectors(end, start);
+        const length = direction.length();
+        const object = addMesh(new THREE.CylinderGeometry(radius, radius, length, 8), material, parent);
+        object.position.copy(start).add(end).multiplyScalar(0.5);
+        object.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+        return object;
+      }
+
+      const hemisphere = new THREE.HemisphereLight(0x9aa6d8, 0x493a35, 0.55);
+      scene.add(hemisphere);
+      const ambient = new THREE.AmbientLight(0x6f89a8, 0.18);
+      scene.add(ambient);
+      const sunLight = new THREE.DirectionalLight(0xffb36b, 2.6);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.set(2048, 2048);
+      sunLight.shadow.camera.left = -25;
+      sunLight.shadow.camera.right = 25;
+      sunLight.shadow.camera.top = 25;
+      sunLight.shadow.camera.bottom = -25;
+      sunLight.shadow.camera.near = 0.5;
+      sunLight.shadow.camera.far = 180;
+      sunLight.shadow.bias = -0.0004;
+      scene.add(sunLight);
+      scene.add(sunLight.target);
+
+      const skyUniforms = {
+        uTop: { value: new THREE.Color(0x24335f) },
+        uHorizon: { value: new THREE.Color(0xc85f49) },
+        uBottom: { value: new THREE.Color(0x6e5260) },
+        uSunColor: { value: new THREE.Color(0xffb36b) },
+        uSunDir: { value: new THREE.Vector3(-0.68, 0.20, -0.72).normalize() },
+        uSunVisible: { value: 1 },
+        uStorm: { value: 0 }
+      };
+      const skyMaterial = new THREE.ShaderMaterial({
+        uniforms: skyUniforms,
+        side: THREE.BackSide,
+        depthWrite: false,
+        vertexShader: `
+          varying vec3 vDirection;
+          void main() {
+            vDirection = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uTop;
+          uniform vec3 uHorizon;
+          uniform vec3 uBottom;
+          uniform vec3 uSunColor;
+          uniform vec3 uSunDir;
+          uniform float uSunVisible;
+          uniform float uStorm;
+          varying vec3 vDirection;
+
+          float hash21(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+          }
+          float noise21(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+                       mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+          }
+          float fbm21(vec2 p) {
+            float value = 0.0;
+            float amplitude = 0.5;
+            for (int i = 0; i < 4; i++) {
+              value += amplitude * noise21(p);
+              p = p * 2.03 + vec2(13.1, 7.7);
+              amplitude *= 0.5;
+            }
+            return value;
+          }
+          void main() {
+            vec3 direction = normalize(vDirection);
+            float height = direction.y;
+            vec3 color = mix(uHorizon, uTop, smoothstep(-0.04, 0.38, height));
+            color = mix(uBottom, color, smoothstep(-0.28, 0.04, height));
+
+            vec2 cloudUV = vec2(atan(direction.z, direction.x) * 1.7, height * 4.2);
+            float cloudNoise = fbm21(cloudUV * 2.0);
+            float cloudMask = smoothstep(0.48, 0.76, cloudNoise) * smoothstep(0.0, 0.24, height);
+            vec3 cloudColor = mix(uHorizon, vec3(0.10, 0.13, 0.18), uStorm * 0.88);
+            color = mix(color, cloudColor, cloudMask * (0.16 + uStorm * 0.68));
+
+            float sunDot = max(dot(direction, normalize(uSunDir)), 0.0);
+            float disc = smoothstep(0.9992, 0.99975, sunDot);
+            float glow = pow(sunDot, 28.0);
+            color += uSunColor * (disc * 2.4 + glow * 0.28) * uSunVisible;
+
+            gl_FragColor = vec4(color, 1.0);
+          }
+        `
+      });
+      const sky = new THREE.Mesh(new THREE.SphereGeometry(450, 48, 24), skyMaterial);
+      sky.renderOrder = -20;
+      scene.add(sky);
+
+      const starPositions = [];
+      const starColors = [];
+      for (let i = 0; i < 650; i += 1) {
+        const y = 0.04 + random() * 0.94;
+        const angle = random() * Math.PI * 2;
+        const radius = Math.sqrt(1 - y * y);
+        starPositions.push(Math.cos(angle) * radius * 410, y * 410, Math.sin(angle) * radius * 410);
+        const warmth = random();
+        starColors.push(0.72 + warmth * 0.28, 0.80 + warmth * 0.20, 1.0);
+      }
+      const starGeometry = new THREE.BufferGeometry();
+      starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+      starGeometry.setAttribute('color', new THREE.Float32BufferAttribute(starColors, 3));
+      const starMaterial = new THREE.PointsMaterial({
+        size: 1.35,
+        sizeAttenuation: false,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false
+      });
+      const stars = new THREE.Points(starGeometry, starMaterial);
+      stars.renderOrder = -10;
+      scene.add(stars);
+
+      const oceanUniforms = THREE.UniformsUtils.merge([
+        THREE.UniformsLib.fog,
+        {
+          uTime: { value: 0 },
+          uWave: { value: 1 },
+          uDeep: { value: new THREE.Color(0x071a33) },
+          uShallow: { value: new THREE.Color(0x174b63) },
+          uHorizon: { value: new THREE.Color(0xc85f49) },
+          uSunColor: { value: new THREE.Color(0xffb36b) },
+          uSunDir: { value: new THREE.Vector3(-0.68, 0.20, -0.72).normalize() },
+          uSunStrength: { value: 1.2 },
+          uLightPos: { value: new THREE.Vector3(-1.4, 11, -1.4) },
+          uBeamDir: { value: new THREE.Vector3(0, 0, 1) },
+          uBeamStrength: { value: 0.8 }
+        }
+      ]);
+      const oceanMaterial = new THREE.ShaderMaterial({
+        uniforms: oceanUniforms,
+        fog: true,
+        vertexShader: `
+          uniform float uTime;
+          uniform float uWave;
+          varying vec3 vWorldPosition;
+          varying vec3 vNormalW;
+          varying float vHeight;
+          #include <fog_pars_vertex>
+
+          float waveHeight(vec2 p) {
+            float t = uTime;
+            float h = 0.0;
+            h += sin(p.x * 0.18 + p.y * 0.11 + t * 0.85) * 0.42;
+            h += sin(p.x * -0.12 + p.y * 0.24 + t * 1.15) * 0.24;
+            h += sin(p.x * 0.42 + p.y * -0.31 + t * 1.70) * 0.10;
+            h += sin(length(p) * 0.55 - t * 1.40) * 0.08;
+            return h * uWave;
+          }
+          void main() {
+            vec3 displaced = position;
+            float h = waveHeight(displaced.xz);
+            displaced.y += h;
+            float epsilon = 0.16;
+            float hx = waveHeight(displaced.xz + vec2(epsilon, 0.0));
+            float hz = waveHeight(displaced.xz + vec2(0.0, epsilon));
+            vec3 normal = normalize(vec3((h - hx) / epsilon, 1.0, (h - hz) / epsilon));
+            vec4 worldPosition = modelMatrix * vec4(displaced, 1.0);
+            vWorldPosition = worldPosition.xyz;
+            vNormalW = normalize(mat3(modelMatrix) * normal);
+            vHeight = h;
+            vec4 mvPosition = viewMatrix * worldPosition;
+            gl_Position = projectionMatrix * mvPosition;
+            #include <fog_vertex>
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uDeep;
+          uniform vec3 uShallow;
+          uniform vec3 uHorizon;
+          uniform vec3 uSunColor;
+          uniform vec3 uSunDir;
+          uniform float uSunStrength;
+          uniform vec3 uLightPos;
+          uniform vec3 uBeamDir;
+          uniform float uBeamStrength;
+          uniform float uTime;
+          varying vec3 vWorldPosition;
+          varying vec3 vNormalW;
+          varying float vHeight;
+          #include <fog_pars_fragment>
+
+          void main() {
+            vec3 normal = normalize(vNormalW);
+            vec2 rippleP = vWorldPosition.xz;
+            float rippleA = sin(rippleP.x * 2.1 + rippleP.y * 1.4 + uTime * 2.2);
+            float rippleB = sin(rippleP.x * -1.6 + rippleP.y * 2.7 - uTime * 1.8);
+            normal = normalize(normal + vec3(rippleA * 0.035, 0.0, rippleB * 0.035));
+            vec3 viewDirection = normalize(cameraPosition - vWorldPosition);
+            vec3 sunDirection = normalize(uSunDir);
+            float fresnel = pow(1.0 - max(dot(normal, viewDirection), 0.0), 3.0);
+            float heightMix = clamp(vHeight * 0.32 + 0.46, 0.0, 1.0);
+            vec3 color = mix(uDeep, uShallow, heightMix);
+            color = mix(color, uHorizon, fresnel * 0.22);
+            color += uSunColor * max(dot(normal, sunDirection), 0.0) * 0.04;
+
+            vec3 halfSun = normalize(sunDirection + viewDirection);
+            float sunAlignment = max(dot(normal, halfSun), 0.0);
+            float sunSpecular = pow(sunAlignment, 220.0);
+            float sunGlow = pow(sunAlignment, 28.0) * 0.035;
+            color += uSunColor * (sunSpecular * 2.0 + sunGlow) * uSunStrength;
+
+            vec3 toLight = uLightPos - vWorldPosition;
+            float lightDistance = length(toLight);
+            vec3 lightDirection = toLight / max(lightDistance, 0.001);
+            vec3 halfLight = normalize(lightDirection + viewDirection);
+            float lightSpecular = pow(max(dot(normal, halfLight), 0.0), 90.0);
+            color += vec3(1.0, 0.63, 0.25) * lightSpecular * (2.8 / (1.0 + lightDistance * lightDistance * 0.015)) * uBeamStrength;
+
+            vec3 fromLight = vWorldPosition - uLightPos;
+            vec3 flatFromLight = normalize(vec3(fromLight.x, 0.0, fromLight.z));
+            vec3 flatBeam = normalize(vec3(uBeamDir.x, 0.0, uBeamDir.z));
+            float beamAlignment = pow(max(dot(flatFromLight, flatBeam), 0.0), 18.0);
+            float beamPatch = beamAlignment * (1.0 / (1.0 + lightDistance * lightDistance * 0.01)) * pow(max(dot(normal, halfLight), 0.0), 18.0);
+            color += vec3(1.0, 0.72, 0.32) * beamPatch * 2.2 * uBeamStrength;
+
+            float foam = smoothstep(0.72, 1.18, vHeight) * 0.13;
+            color = mix(color, vec3(0.72, 0.84, 0.86), foam);
+            gl_FragColor = vec4(color, 1.0);
+            #include <fog_fragment>
+          }
+        `
+      });
+      const oceanGeometry = new THREE.PlaneGeometry(260, 260, 160, 160);
+      oceanGeometry.rotateX(-Math.PI / 2);
+      const ocean = new THREE.Mesh(oceanGeometry, oceanMaterial);
+      ocean.receiveShadow = true;
+      scene.add(ocean);
+
+      const rockMaterial = standard(0x4c5150, 0.98);
+      const rockGeometry = new THREE.DodecahedronGeometry(1, 0);
+      const islandGeometry = new THREE.CylinderGeometry(6.1, 8.0, 2.6, 18, 3);
+      const islandPositions = islandGeometry.attributes.position;
+      for (let i = 0; i < islandPositions.count; i += 1) {
+        const x = islandPositions.getX(i);
+        const y = islandPositions.getY(i);
+        const z = islandPositions.getZ(i);
+        const angle = Math.atan2(z, x);
+        const distortion = 1 + Math.sin(angle * 5) * 0.07 + Math.cos(angle * 9 + y * 2) * 0.035;
+        islandPositions.setX(i, x * distortion);
+        islandPositions.setZ(i, z * distortion);
+        islandPositions.setY(i, y + Math.sin(angle * 4) * 0.08);
+      }
+      islandGeometry.computeVertexNormals();
+      const island = addMesh(islandGeometry, rockMaterial);
+      island.position.y = 0.15;
+      const grassMaterial = standard(0x52644b, 0.95);
+      const grass = addMesh(new THREE.CircleGeometry(5.65, 40), grassMaterial);
+      grass.geometry.rotateX(-Math.PI / 2);
+      grass.position.y = 1.48;
+
+      for (let i = 0; i < 28; i += 1) {
+        const angle = random() * Math.PI * 2;
+        const radius = 6.2 + random() * 1.9;
+        const rock = addMesh(rockGeometry, rockMaterial);
+        rock.position.set(Math.cos(angle) * radius, 0.05 + random() * 0.38, Math.sin(angle) * radius);
+        rock.scale.set(0.55 + random() * 1.15, 0.45 + random() * 0.9, 0.55 + random() * 1.15);
+        rock.rotation.set(random() * Math.PI, random() * Math.PI, random() * Math.PI);
+      }
+
+      const foamMaterial = new THREE.MeshBasicMaterial({ color: 0xd9e6e6, transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide });
+      const foamRings = [];
+      [6.9, 8.0].forEach(function (radius, index) {
+        const geometry = new THREE.RingGeometry(radius, radius + 0.28, 72);
+        geometry.rotateX(-Math.PI / 2);
+        const ring = new THREE.Mesh(geometry, foamMaterial.clone());
+        ring.position.y = 0.09 + index * 0.02;
+        ring.material.opacity = index === 0 ? 0.18 : 0.08;
+        scene.add(ring);
+        foamRings.push(ring);
+      });
+
+      const baseY = 1.48;
+      const whiteMaterial = standard(0xf0e7d8, 0.72);
+      const redMaterial = standard(0xb7352f, 0.72);
+      const darkMetal = standard(0x26343a, 0.42, 0.55);
+      const stoneMaterial = standard(0x66605a, 0.95);
+      const windowMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffd58a,
+        emissive: 0xff9d3c,
+        emissiveIntensity: 2.2,
+        roughness: 0.35
+      });
+
+      const lighthouse = new THREE.Group();
+      lighthouse.position.set(-1.4, 0, -1.4);
+      scene.add(lighthouse);
+      addCylinder(2.0, 2.2, 0.45, stoneMaterial, 0, baseY + 0.2, 0, lighthouse, 32);
+      const towerBase = baseY + 0.42;
+      const towerHeight = 8.2;
+      const bandCount = 6;
+      const bandHeight = towerHeight / bandCount;
+      for (let i = 0; i < bandCount; i += 1) {
+        const radiusBottom = THREE.MathUtils.lerp(1.55, 0.98, i / bandCount);
+        const radiusTop = THREE.MathUtils.lerp(1.55, 0.98, (i + 1) / bandCount);
+        const band = addCylinder(radiusTop, radiusBottom, bandHeight + 0.015, i % 2 === 0 ? whiteMaterial : redMaterial, 0, towerBase + bandHeight * (i + 0.5), 0, lighthouse, 32);
+        band.castShadow = true;
+      }
+      addBox(0.95, 1.55, 0.12, darkMetal, 0, baseY + 1.12, 1.49, lighthouse);
+      addBox(0.72, 1.35, 0.14, standard(0x234b4a, 0.65), 0, baseY + 1.08, 1.57, lighthouse);
+      const doorKnob = addMesh(new THREE.SphereGeometry(0.055, 10, 8), standard(0xd8b56c, 0.35, 0.6), lighthouse);
+      doorKnob.position.set(0.23, baseY + 1.05, 1.66);
+
+      function addTowerWindow(y, z, side) {
+        const frame = addBox(0.58, 0.82, 0.12, darkMetal, side ? 1.28 : 0, y, side ? 0 : z, lighthouse);
+        const pane = addBox(0.38, 0.58, 0.14, windowMaterial, side ? 1.35 : 0, y, side ? 0 : z + 0.07, lighthouse);
+        if (side) {
+          frame.rotation.y = Math.PI / 2;
+          pane.rotation.y = Math.PI / 2;
+        }
+      }
+      addTowerWindow(baseY + 3.35, 1.36, false);
+      addTowerWindow(baseY + 5.75, 1.15, false);
+      addTowerWindow(baseY + 4.55, 0, true);
+
+      const towerTop = towerBase + towerHeight;
+      addCylinder(1.38, 1.38, 0.16, darkMetal, 0, towerTop + 0.08, 0, lighthouse, 32);
+      const balconyRail = addMesh(new THREE.TorusGeometry(1.25, 0.035, 8, 48), darkMetal, lighthouse);
+      balconyRail.geometry.rotateX(Math.PI / 2);
+      balconyRail.position.y = towerTop + 0.65;
+      for (let i = 0; i < 12; i += 1) {
+        const angle = i / 12 * Math.PI * 2;
+        addCylinder(0.028, 0.028, 0.65, darkMetal, Math.cos(angle) * 1.25, towerTop + 0.36, Math.sin(angle) * 1.25, lighthouse, 8);
+      }
+      const lanternY = towerTop + 1.0;
+      const glassMaterial = new THREE.MeshStandardMaterial({
+        color: 0xb9d9df,
+        transparent: true,
+        opacity: 0.27,
+        roughness: 0.15,
+        metalness: 0.1,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const glass = addMesh(new THREE.CylinderGeometry(0.96, 0.96, 1.35, 16, 1, true), glassMaterial, lighthouse, false);
+      glass.position.y = lanternY;
+      for (let i = 0; i < 8; i += 1) {
+        const angle = i / 8 * Math.PI * 2;
+        addCylinder(0.035, 0.035, 1.35, darkMetal, Math.cos(angle) * 0.96, lanternY, Math.sin(angle) * 0.96, lighthouse, 8);
+      }
+      [lanternY - 0.68, lanternY + 0.68].forEach(function (y) {
+        const ring = addMesh(new THREE.TorusGeometry(0.98, 0.045, 8, 32), darkMetal, lighthouse);
+        ring.geometry.rotateX(Math.PI / 2);
+        ring.position.y = y;
+      });
+      const lanternCore = addMesh(new THREE.SphereGeometry(0.34, 16, 12), new THREE.MeshStandardMaterial({
+        color: 0xffe2a0,
+        emissive: 0xffa42e,
+        emissiveIntensity: 3.0,
+        roughness: 0.2
+      }), lighthouse, false);
+      lanternCore.position.y = lanternY;
+      addCylinder(0.0, 1.25, 0.9, redMaterial, 0, towerTop + 2.05, 0, lighthouse, 16);
+      addCylinder(0.035, 0.035, 0.45, darkMetal, 0, towerTop + 2.65, 0, lighthouse, 8);
+      const finial = addMesh(new THREE.SphereGeometry(0.10, 10, 8), darkMetal, lighthouse);
+      finial.position.y = towerTop + 2.9;
+
+      function makeGlowTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        const context = canvas.getContext('2d');
+        const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+        gradient.addColorStop(0, 'rgba(255,245,190,1)');
+        gradient.addColorStop(0.18, 'rgba(255,205,105,.8)');
+        gradient.addColorStop(0.5, 'rgba(255,155,55,.18)');
+        gradient.addColorStop(1, 'rgba(255,140,40,0)');
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, 128, 128);
+        return new THREE.CanvasTexture(canvas);
+      }
+      const glowTexture = makeGlowTexture();
+      const lanternGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTexture,
+        color: 0xffd27a,
+        transparent: true,
+        opacity: 0.75,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      }));
+      lanternGlow.scale.set(4.2, 4.2, 1);
+      lanternGlow.position.y = lanternY;
+      lanternGlow.renderOrder = 6;
+      lighthouse.add(lanternGlow);
+      const lanternLight = new THREE.PointLight(0xffb84d, 1.4, 18, 2);
+      lanternLight.position.y = lanternY;
+      lighthouse.add(lanternLight);
+
+      const beamGroup = new THREE.Group();
+      beamGroup.position.y = lanternY;
+      beamGroup.rotation.x = 0.035;
+      lighthouse.add(beamGroup);
+      const beamGeometry = new THREE.CylinderGeometry(0.06, 4.0, 68, 48, 1, true);
+      beamGeometry.rotateX(-Math.PI / 2);
+      beamGeometry.translate(0, 0, 34);
+      const beamMaterial = new THREE.ShaderMaterial({
+        uniforms: { uStrength: { value: 0.8 } },
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vWorldPosition;
+          varying vec3 vNormal;
+          void main() {
+            vUv = uv;
+            vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+            vWorldPosition = worldPosition.xyz;
+            vNormal = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * worldPosition;
+          }
+        `,
+        fragmentShader: `
+          uniform float uStrength;
+          varying vec2 vUv;
+          varying vec3 vWorldPosition;
+          varying vec3 vNormal;
+          void main() {
+            float fade = pow(clamp(vUv.y, 0.0, 1.0), 1.35);
+            float facing = abs(dot(normalize(vNormal), normalize(cameraPosition - vWorldPosition)));
+            float alpha = fade * (0.045 + facing * 0.055) * uStrength;
+            gl_FragColor = vec4(1.0, 0.78, 0.42, alpha);
+          }
+        `
+      });
+      const beam = new THREE.Mesh(beamGeometry, beamMaterial);
+      beam.renderOrder = 5;
+      beamGroup.add(beam);
+      const spotlight = new THREE.SpotLight(0xffc66d, 2.2, 95, Math.PI / 9, 0.55, 1.1);
+      spotlight.position.set(0, 0, 0);
+      spotlight.target.position.set(0, 0, 60);
+      beamGroup.add(spotlight);
+      beamGroup.add(spotlight.target);
+
+      const cottage = new THREE.Group();
+      cottage.position.set(3.6, 0, 0.8);
+      scene.add(cottage);
+      const wallMaterial = standard(0xc8b89b, 0.9);
+      const timberMaterial = standard(0x5a4030, 0.9);
+      const roofMaterial = standard(0x743b32, 0.85);
+      addBox(3.3, 0.25, 2.5, stoneMaterial, 0, baseY + 0.12, 0, cottage);
+      addBox(3.1, 2.1, 2.3, wallMaterial, 0, baseY + 1.05, 0, cottage);
+      [-1.45, 1.45].forEach(function (x) {
+        addBox(0.10, 2.1, 0.10, timberMaterial, x, baseY + 1.05, 1.17, cottage);
+      });
+      addBox(3.1, 0.10, 0.10, timberMaterial, 0, baseY + 0.28, 1.17, cottage);
+      addBox(3.1, 0.10, 0.10, timberMaterial, 0, baseY + 1.86, 1.17, cottage);
+      const roofLeft = addBox(2.05, 0.16, 2.75, roofMaterial, -0.88, baseY + 2.48, 0, cottage);
+      roofLeft.rotation.z = 0.36;
+      const roofRight = addBox(2.05, 0.16, 2.75, roofMaterial, 0.88, baseY + 2.48, 0, cottage);
+      roofRight.rotation.z = -0.36;
+      const gableShape = new THREE.Shape();
+      gableShape.moveTo(-1.55, 0);
+      gableShape.lineTo(1.55, 0);
+      gableShape.lineTo(0, 0.75);
+      gableShape.closePath();
+      const gableGeometry = new THREE.ShapeGeometry(gableShape);
+      const gableFront = addMesh(gableGeometry, wallMaterial, cottage);
+      gableFront.position.set(0, baseY + 2.1, 1.16);
+      const gableBack = addMesh(gableGeometry, wallMaterial, cottage);
+      gableBack.position.set(0, baseY + 2.1, -1.16);
+      gableBack.rotation.y = Math.PI;
+      addBox(0.62, 1.35, 0.12, timberMaterial, 0, baseY + 0.75, 1.18, cottage);
+      [-0.95, 0.95].forEach(function (x) {
+        addBox(0.65, 0.72, 0.12, timberMaterial, x, baseY + 1.25, 1.18, cottage);
+        addBox(0.47, 0.54, 0.14, windowMaterial, x, baseY + 1.25, 1.25, cottage);
+        addBox(0.04, 0.54, 0.16, timberMaterial, x, baseY + 1.25, 1.33, cottage);
+        addBox(0.47, 0.04, 0.16, timberMaterial, x, baseY + 1.25, 1.33, cottage);
+      });
+      const cottageSideWindow = addBox(0.47, 0.54, 0.14, windowMaterial, 1.58, baseY + 1.25, 0, cottage);
+      cottageSideWindow.rotation.y = Math.PI / 2;
+      addBox(0.45, 1.0, 0.45, stoneMaterial, 0.85, baseY + 2.85, -0.45, cottage);
+      addBox(0.55, 0.10, 0.55, darkMetal, 0.85, baseY + 3.38, -0.45, cottage);
+      const cottageLight = new THREE.PointLight(0xff9d45, 0.8, 8, 2);
+      cottageLight.position.set(0, baseY + 1.4, 0);
+      cottage.add(cottageLight);
+
+      const pier = new THREE.Group();
+      scene.add(pier);
+      const woodMaterials = [standard(0x6b4930, 0.95), standard(0x7b5538, 0.95), standard(0x5b3d2c, 0.95)];
+      for (let i = 0; i < 23; i += 1) {
+        const plank = addBox(2.25, 0.14, 0.50, woodMaterials[i % woodMaterials.length], 0, 1.0, 5.4 + i * 0.58, pier);
+        plank.rotation.y = (random() - 0.5) * 0.025;
+      }
+      [-0.85, 0.85].forEach(function (x) {
+        addBox(0.18, 0.22, 13.4, woodMaterials[2], x, 0.82, 11.7, pier);
+      });
+      [6.2, 10.2, 14.2, 18.0].forEach(function (z) {
+        [-1.0, 1.0].forEach(function (x) {
+          addCylinder(0.12, 0.15, 2.5, woodMaterials[2], x, 0, z, pier, 10);
+          addCylinder(0.18, 0.18, 0.12, woodMaterials[1], x, 1.25, z, pier, 10);
+        });
+      });
+      [7.0, 11.0, 15.0, 18.0].forEach(function (z) {
+        [-1.12, 1.12].forEach(function (x) {
+          addCylinder(0.07, 0.09, 0.85, woodMaterials[1], x, 1.45, z, pier, 8);
+        });
+      });
+      [-1, 1].forEach(function (side) {
+        const ropePoints = [7.0, 11.0, 15.0, 18.0].map(function (z) {
+          return new THREE.Vector3(side * 1.12, 1.72, z);
+        });
+        addLine(ropePoints, 0x9a7651, pier);
+      });
+
+      const boat = new THREE.Group();
+      const boatShape = new THREE.Shape();
+      boatShape.moveTo(-0.85, -1.8);
+      boatShape.lineTo(0.85, -1.8);
+      boatShape.lineTo(1.05, 0.7);
+      boatShape.lineTo(0, 2.35);
+      boatShape.lineTo(-1.05, 0.7);
+      boatShape.closePath();
+      const hullGeometry = new THREE.ExtrudeGeometry(boatShape, { depth: 0.65, bevelEnabled: false });
+      hullGeometry.rotateX(Math.PI / 2);
+      const hullMaterial = standard(0x9e3e35, 0.72);
+      const hull = addMesh(hullGeometry, hullMaterial, boat);
+      hull.position.y = 0.42;
+      const deckGeometry = new THREE.ShapeGeometry(boatShape);
+      deckGeometry.rotateX(Math.PI / 2);
+      const deckMaterial = standard(0x8a6847, 0.9);
+      deckMaterial.side = THREE.DoubleSide;
+      const deck = addMesh(deckGeometry, deckMaterial, boat);
+      deck.position.y = 0.44;
+      deck.scale.set(0.86, 1, 0.86);
+      addBox(1.05, 0.85, 1.1, standard(0xe4ded0, 0.75), 0, 0.88, -0.45, boat);
+      addBox(1.2, 0.10, 1.25, roofMaterial, 0, 1.34, -0.45, boat);
+      addBox(0.65, 0.32, 0.04, windowMaterial, 0, 1.0, 0.11, boat);
+      [-0.54, 0.54].forEach(function (x) {
+        addBox(0.04, 0.32, 0.55, windowMaterial, x, 1.0, -0.45, boat);
+      });
+      addCylinder(0.045, 0.055, 2.4, timberMaterial, 0, 1.75, 0.75, boat, 8);
+      addLine([new THREE.Vector3(0, 2.95, 0.75), new THREE.Vector3(0, 0.55, 2.1)], 0x3c3028, boat);
+      addLine([new THREE.Vector3(0, 2.95, 0.75), new THREE.Vector3(0, 0.55, -1.5)], 0x3c3028, boat);
+      addBox(0.42, 0.35, 0.42, woodMaterials[1], -0.62, 0.66, -1.15, boat);
+      const buoyMaterial = standard(0xe07a35, 0.65);
+      [new THREE.Vector3(0.7, 0.58, 1.1), new THREE.Vector3(-0.7, 0.58, 0.8)].forEach(function (position) {
+        const buoy = addMesh(new THREE.SphereGeometry(0.16, 12, 8), buoyMaterial, boat);
+        buoy.position.copy(position);
+      });
+      boat.position.set(3.0, 0.28, 15.0);
+      boat.rotation.y = -0.18;
+      scene.add(boat);
+      addLine([new THREE.Vector3(1.12, 1.72, 18.0), new THREE.Vector3(2.75, 0.85, 17.0)], 0x9a7651);
+
+      const gullBodyMaterial = standard(0xe9e7df, 0.8);
+      const gullWingMaterial = new THREE.MeshStandardMaterial({ color: 0xd9dde0, roughness: 0.8, side: THREE.DoubleSide });
+      const gullBeakMaterial = standard(0xe5a04b, 0.7);
+      function createGull(phase, radius, height, speed) {
+        const gull = new THREE.Group();
+        const body = addMesh(new THREE.SphereGeometry(1, 12, 8), gullBodyMaterial, gull, false);
+        body.scale.set(0.22, 0.18, 0.62);
+        const head = addMesh(new THREE.SphereGeometry(1, 12, 8), gullBodyMaterial, gull, false);
+        head.scale.set(0.18, 0.18, 0.18);
+        head.position.set(0, 0.08, 0.52);
+        const beak = addMesh(new THREE.ConeGeometry(0.07, 0.25, 6), gullBeakMaterial, gull, false);
+        beak.geometry.rotateX(Math.PI / 2);
+        beak.position.set(0, 0.08, 0.78);
+        function wingGeometry(sign) {
+          const geometry = new THREE.BufferGeometry();
+          geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+            0, 0, 0.25,
+            sign * 1.35, 0.04, 0.05,
+            sign * 0.35, 0, -0.35
+          ], 3));
+          geometry.computeVertexNormals();
+          return geometry;
+        }
+        const rightWing = addMesh(wingGeometry(1), gullWingMaterial, gull, false);
+        const leftWing = addMesh(wingGeometry(-1), gullWingMaterial, gull, false);
+        gull.userData = { phase: phase, radius: radius, height: height, speed: speed, rightWing: rightWing, leftWing: leftWing };
+        scene.add(gull);
+        return gull;
+      }
+      const gulls = [];
+      for (let i = 0; i < 5; i += 1) {
+        gulls.push(createGull(i * 1.27, 11.5 + i * 1.35, 8.2 + i * 0.72, 0.18 + i * 0.018));
+      }
+
+      const rainCount = 550;
+      const rainPositions = new Float32Array(rainCount * 3);
+      for (let i = 0; i < rainCount; i += 1) {
+        rainPositions[i * 3] = (random() - 0.5) * 80;
+        rainPositions[i * 3 + 1] = random() * 28 - 2;
+        rainPositions[i * 3 + 2] = (random() - 0.5) * 80;
+      }
+      const rainGeometry = new THREE.BufferGeometry();
+      rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+      const rainMaterial = new THREE.PointsMaterial({ color: 0x9db7cf, size: 0.075, transparent: true, opacity: 0, depthWrite: false });
+      const rain = new THREE.Points(rainGeometry, rainMaterial);
+      rain.frustumCulled = false;
+      scene.add(rain);
+
+      function makePreset(raw) {
+        return {
+          top: new THREE.Color(raw.top),
+          horizon: new THREE.Color(raw.horizon),
+          bottom: new THREE.Color(raw.bottom),
+          sunColor: new THREE.Color(raw.sunColor),
+          deep: new THREE.Color(raw.deep),
+          shallow: new THREE.Color(raw.shallow),
+          fog: new THREE.Color(raw.fog),
+          hemiSky: new THREE.Color(raw.hemiSky),
+          hemiGround: new THREE.Color(raw.hemiGround),
+          sunDir: new THREE.Vector3(raw.sunDir[0], raw.sunDir[1], raw.sunDir[2]).normalize(),
+          sunIntensity: raw.sunIntensity,
+          hemiIntensity: raw.hemiIntensity,
+          ambientIntensity: raw.ambientIntensity,
+          sunStrength: raw.sunStrength,
+          sunVisible: raw.sunVisible,
+          storm: raw.storm,
+          beamStrength: raw.beamStrength,
+          starOpacity: raw.starOpacity,
+          rainOpacity: raw.rainOpacity,
+          waveBoost: raw.waveBoost,
+          fogDensity: raw.fogDensity,
+          exposure: raw.exposure
+        };
+      }
+      const presets = {
+        afternoon: makePreset({
+          top: 0x5c91c9, horizon: 0xf3d5a4, bottom: 0x6f8fa3, sunColor: 0xfff0c2,
+          deep: 0x123e59, shallow: 0x2d7486, fog: 0xb7c7c4, hemiSky: 0xbcd8ff, hemiGround: 0x4b4b3c,
+          sunDir: [-0.45, 0.72, -0.55], sunIntensity: 2.2, hemiIntensity: 0.8, ambientIntensity: 0.25,
+          sunStrength: 1.0, sunVisible: 1, storm: 0, beamStrength: 0.25, starOpacity: 0, rainOpacity: 0,
+          waveBoost: 0.75, fogDensity: 0.004, exposure: 1.05
+        }),
+        sunset: makePreset({
+          top: 0x24335f, horizon: 0xc85f49, bottom: 0x6e5260, sunColor: 0xffb36b,
+          deep: 0x071a33, shallow: 0x174b63, fog: 0xa47778, hemiSky: 0x9aa6d8, hemiGround: 0x493a35,
+          sunDir: [-0.68, 0.20, -0.72], sunIntensity: 2.6, hemiIntensity: 0.55, ambientIntensity: 0.18,
+          sunStrength: 1.2, sunVisible: 1, storm: 0, beamStrength: 0.8, starOpacity: 0, rainOpacity: 0,
+          waveBoost: 1.0, fogDensity: 0.005, exposure: 1.0
+        }),
+        stormy: makePreset({
+          top: 0x070d19, horizon: 0x26384b, bottom: 0x101b29, sunColor: 0x8da7c7,
+          deep: 0x06141f, shallow: 0x17394a, fog: 0x14232f, hemiSky: 0x536a8c, hemiGround: 0x151a20,
+          sunDir: [0.2, 0.8, 0.3], sunIntensity: 0.18, hemiIntensity: 0.22, ambientIntensity: 0.12,
+          sunStrength: 0, sunVisible: 0, storm: 1, beamStrength: 1.25, starOpacity: 0.85, rainOpacity: 0.45,
+          waveBoost: 1.45, fogDensity: 0.012, exposure: 0.85
+        })
+      };
+      const numericPresetKeys = [
+        'sunIntensity', 'hemiIntensity', 'ambientIntensity', 'sunStrength', 'sunVisible', 'storm',
+        'beamStrength', 'starOpacity', 'rainOpacity', 'waveBoost', 'fogDensity', 'exposure'
+      ];
+      const colorPresetKeys = ['top', 'horizon', 'bottom', 'sunColor', 'deep', 'shallow', 'fog', 'hemiSky', 'hemiGround'];
+      function clonePreset(source) {
+        const clone = {};
+        colorPresetKeys.forEach(function (key) { clone[key] = source[key].clone(); });
+        numericPresetKeys.forEach(function (key) { clone[key] = source[key]; });
+        clone.sunDir = source.sunDir.clone();
+        return clone;
+      }
+      let currentMode = 'sunset';
+      let targetPreset = presets.sunset;
+      let environment = clonePreset(targetPreset);
+      let waveValue = 1;
+
+      const waveSlider = document.getElementById('waveIntensity');
+      const timeSlider = document.getElementById('timeOfDay');
+      const waveOutput = document.getElementById('waveValue');
+      const timeOutput = document.getElementById('timeValue');
+      const modeNames = { afternoon: 'Afternoon', sunset: 'Sunset', stormy: 'Stormy Night' };
+      const modeOrder = ['afternoon', 'sunset', 'stormy'];
+      function setWave(value) {
+        waveValue = Number(value);
+        waveSlider.value = String(waveValue);
+        waveOutput.textContent = waveValue.toFixed(2) + 'x';
+        debug.wave = waveValue;
+      }
+      function setTimeOfDay(mode) {
+        if (!presets[mode]) return;
+        currentMode = mode;
+        targetPreset = presets[mode];
+        timeSlider.value = String(modeOrder.indexOf(mode));
+        timeOutput.textContent = modeNames[mode];
+        debug.mode = mode;
+      }
+      waveSlider.addEventListener('input', function () { setWave(waveSlider.value); });
+      timeSlider.addEventListener('input', function () { setTimeOfDay(modeOrder[Number(timeSlider.value)]); });
+      setWave(1);
+      setTimeOfDay('sunset');
+
+      const hideButton = document.getElementById('hideUI');
+      const showButton = document.getElementById('showUI');
+      function setUIHidden(hidden) {
+        document.body.classList.toggle('ui-hidden', hidden);
+        showButton.setAttribute('aria-hidden', String(!hidden));
+      }
+      hideButton.addEventListener('click', function () { setUIHidden(true); });
+      showButton.addEventListener('click', function () { setUIHidden(false); });
+      window.addEventListener('keydown', function (event) {
+        if (event.key.toLowerCase() === 'h') setUIHidden(!document.body.classList.contains('ui-hidden'));
+      });
+
+      function updateEnvironment() {
+        skyUniforms.uTop.value.copy(environment.top);
+        skyUniforms.uHorizon.value.copy(environment.horizon);
+        skyUniforms.uBottom.value.copy(environment.bottom);
+        skyUniforms.uSunColor.value.copy(environment.sunColor);
+        skyUniforms.uSunDir.value.copy(environment.sunDir);
+        skyUniforms.uSunVisible.value = environment.sunVisible;
+        skyUniforms.uStorm.value = environment.storm;
+
+        oceanUniforms.uDeep.value.copy(environment.deep);
+        oceanUniforms.uShallow.value.copy(environment.shallow);
+        oceanUniforms.uHorizon.value.copy(environment.horizon);
+        oceanUniforms.uSunColor.value.copy(environment.sunColor);
+        oceanUniforms.uSunDir.value.copy(environment.sunDir);
+        oceanUniforms.uSunStrength.value = environment.sunStrength;
+        oceanUniforms.uBeamStrength.value = environment.beamStrength;
+        oceanUniforms.uLightPos.value.set(lighthouse.position.x, lanternY, lighthouse.position.z);
+
+        scene.fog.color.copy(environment.fog);
+        scene.fog.density = environment.fogDensity;
+        sunLight.color.copy(environment.sunColor);
+        sunLight.intensity = environment.sunIntensity;
+        sunLight.position.copy(environment.sunDir).multiplyScalar(90);
+        sunLight.target.position.set(0, 0, 0);
+        hemisphere.color.copy(environment.hemiSky);
+        hemisphere.groundColor.copy(environment.hemiGround);
+        hemisphere.intensity = environment.hemiIntensity;
+        ambient.intensity = environment.ambientIntensity;
+        starMaterial.opacity = environment.starOpacity;
+        rainMaterial.opacity = environment.rainOpacity;
+        rain.visible = environment.rainOpacity > 0.01;
+        beamMaterial.uniforms.uStrength.value = environment.beamStrength;
+        spotlight.intensity = environment.beamStrength * 2.4;
+        lanternLight.intensity = environment.beamStrength * 1.5;
+        lanternGlow.material.opacity = 0.22 + environment.beamStrength * 0.48;
+        windowMaterial.emissiveIntensity = 1.4 + environment.beamStrength * 0.8;
+        cottageLight.intensity = 0.4 + environment.beamStrength * 0.65;
+        renderer.toneMappingExposure = environment.exposure;
+      }
+
+      function waveHeightJS(x, z, time, wave) {
+        let h = 0;
+        h += Math.sin(x * 0.18 + z * 0.11 + time * 0.85) * 0.42;
+        h += Math.sin(x * -0.12 + z * 0.24 + time * 1.15) * 0.24;
+        h += Math.sin(x * 0.42 + z * -0.31 + time * 1.70) * 0.10;
+        h += Math.sin(Math.sqrt(x * x + z * z) * 0.55 - time * 1.40) * 0.08;
+        return h * wave;
+      }
+
+      const clock = new THREE.Clock();
+      const beamQuaternion = new THREE.Quaternion();
+      const beamDirection = new THREE.Vector3();
+      function animate() {
+        requestAnimationFrame(animate);
+        const delta = Math.min(clock.getDelta(), 0.05);
+        const time = clock.elapsedTime;
+        const blend = 1 - Math.exp(-delta * 2.2);
+        colorPresetKeys.forEach(function (key) { environment[key].lerp(targetPreset[key], blend); });
+        numericPresetKeys.forEach(function (key) { environment[key] = THREE.MathUtils.lerp(environment[key], targetPreset[key], blend); });
+        environment.sunDir.lerp(targetPreset.sunDir, blend).normalize();
+        updateEnvironment();
+
+        const wave = waveValue * environment.waveBoost;
+        oceanUniforms.uTime.value = time;
+        oceanUniforms.uWave.value = wave;
+        beamGroup.rotation.y = time * 0.34;
+        beamGroup.updateWorldMatrix(true, false);
+        beamGroup.getWorldQuaternion(beamQuaternion);
+        beamDirection.set(0, 0, 1).applyQuaternion(beamQuaternion);
+        beamDirection.y = 0;
+        beamDirection.normalize();
+        oceanUniforms.uBeamDir.value.copy(beamDirection);
+
+        boat.position.y = 0.28 + waveHeightJS(3.0, 15.0, time, wave) * 0.65;
+        boat.rotation.z = Math.sin(time * 1.3) * 0.035 * wave;
+        boat.rotation.x = Math.cos(time * 1.1) * 0.025 * wave;
+
+        gulls.forEach(function (gull) {
+          const data = gull.userData;
+          const angle = time * data.speed + data.phase;
+          gull.position.set(
+            Math.cos(angle) * data.radius,
+            data.height + Math.sin(time * 0.7 + data.phase) * 0.6,
+            Math.sin(angle) * data.radius
+          );
+          gull.rotation.y = -angle;
+          gull.rotation.z = Math.sin(time * 0.8 + data.phase) * 0.08;
+          const flap = Math.sin(time * 7 + data.phase) * 0.45;
+          data.rightWing.rotation.z = flap;
+          data.leftWing.rotation.z = -flap;
+        });
+
+        foamRings.forEach(function (ring, index) {
+          const pulse = 1 + Math.sin(time * 1.2 + index * 1.8) * 0.018;
+          ring.scale.set(pulse, pulse, pulse);
+          ring.material.opacity = (index === 0 ? 0.18 : 0.08) + Math.sin(time * 1.4 + index) * 0.025;
+        });
+
+        if (rain.visible) {
+          const positions = rainGeometry.attributes.position.array;
+          for (let i = 0; i < rainCount; i += 1) {
+            positions[i * 3 + 1] -= delta * (12 + (i % 4) * 2);
+            if (positions[i * 3 + 1] < -2) positions[i * 3 + 1] = 26;
+          }
+          rainGeometry.attributes.position.needsUpdate = true;
+        }
+
+        controls.update();
+        renderer.render(scene, camera);
+        debug.frames += 1;
+        debug.boatY = boat.position.y;
+        debug.beamAngle = beamGroup.rotation.y;
+      }
+
+      window.addEventListener('resize', function () {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      });
+
+      debug.renderer = renderer;
+      debug.scene = scene;
+      debug.camera = camera;
+      debug.controls = controls;
+      debug.setTimeOfDay = setTimeOfDay;
+      debug.setWave = setWave;
+      debug.ready = true;
+      animate();
+    } catch (error) {
+      debug.errs += 1;
+      console.error(error);
+      showError('The scene could not start: ' + error.message);
+    }
+  })();
+  </script>
+</body>
+</html>

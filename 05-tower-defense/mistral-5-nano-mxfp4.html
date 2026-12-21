@@ -1,0 +1,1482 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nexus Defense – Tower Defense</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b131b;
+      --panel: #121f2a;
+      --panel-2: #172936;
+      --line: #29404e;
+      --text: #e7f0f2;
+      --muted: #91a7b2;
+      --cyan: #63e6e2;
+      --blue: #70a7ff;
+      --gold: #ffc857;
+      --green: #72e6a5;
+      --red: #ff7285;
+      --purple: #c49bff;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 12% 0%, rgba(40, 105, 116, .22), transparent 34rem),
+        radial-gradient(circle at 92% 18%, rgba(60, 70, 130, .12), transparent 30rem),
+        var(--bg);
+    }
+    button { font: inherit; }
+    button:focus-visible, canvas:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 3px;
+    }
+    .app { max-width: 1500px; margin: 0 auto; padding: 22px; }
+    .topbar { display: flex; justify-content: space-between; gap: 20px; align-items: end; margin-bottom: 18px; }
+    .brand-kicker { color: var(--cyan); font-size: 11px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; }
+    h1 { margin: 4px 0 3px; font-size: clamp(25px, 3vw, 38px); letter-spacing: -.04em; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 13px; }
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(105px, 1fr)); gap: 8px; min-width: min(100%, 480px); }
+    .stat { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(18, 31, 42, .82); }
+    .stat-label { display: block; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+    .stat-value { display: block; margin-top: 3px; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .stat-value.gold { color: var(--gold); }
+    .stat-value.red { color: var(--red); }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 18px; align-items: start; }
+    .panel { border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(145deg, rgba(23, 41, 54, .96), rgba(14, 27, 37, .96)); box-shadow: 0 12px 34px rgba(0, 0, 0, .16); }
+    .map-panel { padding: 13px; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 11px; }
+    .phase-badge { margin-right: auto; padding: 7px 10px; border: 1px solid rgba(99, 230, 226, .35); border-radius: 999px; color: var(--cyan); background: rgba(99, 230, 226, .08); font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+    .phase-badge.wave { color: var(--gold); border-color: rgba(255, 200, 87, .4); background: rgba(255, 200, 87, .08); }
+    .phase-badge.end { color: var(--red); border-color: rgba(255, 114, 133, .4); background: rgba(255, 114, 133, .08); }
+    button { border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; color: var(--text); background: #1b303e; cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+    button:hover:not(:disabled) { border-color: var(--cyan); background: #244252; transform: translateY(-1px); }
+    button:disabled { cursor: not-allowed; opacity: .42; transform: none; }
+    button.primary { color: #08181b; border-color: var(--cyan); background: var(--cyan); font-weight: 800; }
+    button.primary:hover:not(:disabled) { background: #8ff5ef; }
+    button.secondary { background: transparent; }
+    button.danger { color: var(--red); border-color: rgba(255, 114, 133, .35); background: rgba(255, 114, 133, .07); }
+    button.small { padding: 6px 9px; font-size: 12px; }
+    button.active { color: var(--cyan); border-color: var(--cyan); background: rgba(99, 230, 226, .1); }
+    .canvas-wrap { position: relative; overflow: hidden; border: 1px solid #34505c; border-radius: 10px; background: #0d1820; }
+    canvas { display: block; width: 100%; height: auto; aspect-ratio: 24 / 14; touch-action: manipulation; cursor: crosshair; }
+    .map-help { display: flex; justify-content: space-between; gap: 12px; padding: 10px 3px 1px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .map-help strong { color: #c4d5da; font-weight: 600; }
+    .sidebar { display: grid; gap: 13px; }
+    .side-panel { padding: 14px; }
+    .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 11px; }
+    .panel-head h2 { margin: 0; font-size: 14px; letter-spacing: .02em; }
+    .panel-head span { color: var(--muted); font-size: 10px; }
+    .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .status-item { padding: 9px; border-radius: 8px; background: rgba(7, 17, 24, .32); }
+    .status-item.wide { grid-column: 1 / -1; }
+    .status-item label { display: block; margin-bottom: 4px; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
+    .status-item p { margin: 0; color: #d5e4e8; font-size: 12px; line-height: 1.4; }
+    .economy-note { margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .legend { display: flex; flex-wrap: wrap; gap: 7px 10px; margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .legend i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--cyan); }
+    .legend i.fast { background: var(--gold); }
+    .legend i.tank { background: #a6b4bd; }
+    .legend i.air { background: var(--blue); }
+    .legend i.resist { background: var(--purple); }
+    .shop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .shop-card { display: flex; flex-direction: column; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: rgba(7, 17, 24, .28); transition: border-color .15s, background .15s; }
+    .shop-card.selected { border-color: var(--cyan); background: rgba(99, 230, 226, .08); }
+    .shop-card-top { display: flex; align-items: center; gap: 7px; }
+    .tower-glyph { display: grid; place-items: center; flex: 0 0 27px; width: 27px; height: 27px; border: 1px solid currentColor; border-radius: 7px; font-size: 13px; font-weight: 900; }
+    .shop-card h3 { margin: 0; font-size: 13px; }
+    .shop-card .role { margin: 7px 0 9px; color: var(--muted); font-size: 10px; line-height: 1.4; }
+    .shop-card button { width: 100%; margin-top: auto; padding: 6px 5px; font-size: 11px; }
+    .gun { color: var(--gold); } .frost { color: var(--cyan); } .shock { color: var(--purple); } .rocket { color: var(--blue); }
+    .tower-details { min-height: 68px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .tower-details p { margin: 0 0 7px; }
+    .tower-details strong { color: var(--text); }
+    .detail-stats { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0; }
+    .detail-stats span { padding: 3px 6px; border-radius: 4px; color: #c6d9de; background: rgba(7, 17, 24, .4); font-size: 10px; }
+    .button-row { display: flex; flex-wrap: wrap; gap: 7px; }
+    .button-row button { flex: 1 1 auto; }
+    .balance-top { display: flex; align-items: center; gap: 12px; }
+    .balance-score { display: grid; place-items: center; flex: 0 0 58px; width: 58px; height: 58px; border: 2px solid var(--cyan); border-radius: 50%; color: var(--cyan); font-size: 23px; font-weight: 900; }
+    .balance-rating { font-size: 14px; font-weight: 800; }
+    .balance-sub { margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .balance-bar-track { height: 6px; margin: 12px 0 9px; overflow: hidden; border-radius: 999px; background: #091219; }
+    .balance-bar { width: 0; height: 100%; border-radius: inherit; background: var(--cyan); transition: width .35s, background .35s; }
+    .balance-text { min-height: 34px; margin: 0; color: #c5d7dc; font-size: 11px; line-height: 1.5; }
+    .balance-details { margin-top: 8px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+    .editor-panel { border-color: rgba(255, 200, 87, .55); }
+    .editor-panel .panel-head h2 { color: var(--gold); }
+    .editor-modes { display: flex; gap: 6px; margin-bottom: 9px; }
+    .editor-modes button { flex: 1; }
+    .editor-hint { min-height: 34px; margin: 0 0 10px; color: #d7c9a7; font-size: 11px; line-height: 1.45; }
+    .dev-note { margin-top: 18px; color: var(--muted); font-size: 11px; }
+    .dev-note summary { cursor: pointer; color: #b6cbd2; }
+    .dev-note p { max-width: 900px; line-height: 1.55; }
+    .end-overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(5, 13, 19, .76); backdrop-filter: blur(4px); }
+    .end-card { width: min(390px, 100%); padding: 25px; border: 1px solid var(--line); border-radius: 13px; text-align: center; background: #132631; box-shadow: 0 18px 60px rgba(0, 0, 0, .35); }
+    .end-kicker { color: var(--cyan); font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    .end-card h2 { margin: 8px 0; font-size: 29px; }
+    .end-card p { margin: 0 0 18px; color: var(--muted); line-height: 1.5; }
+    .toast { position: fixed; z-index: 20; left: 50%; bottom: 22px; max-width: min(520px, calc(100% - 32px)); padding: 11px 16px; border: 1px solid var(--cyan); border-radius: 9px; color: #e9ffff; background: rgba(15, 39, 47, .96); box-shadow: 0 8px 30px rgba(0, 0, 0, .3); font-size: 12px; text-align: center; opacity: 0; pointer-events: none; transform: translate(-50%, 12px); transition: opacity .2s, transform .2s; }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .muted { color: var(--muted); }
+    @media (max-width: 1100px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .sidebar .side-panel:first-child { grid-column: 1 / -1; }
+    }
+    @media (max-width: 700px) {
+      .app { padding: 13px; }
+      .topbar { display: block; }
+      .stats { margin-top: 15px; grid-template-columns: repeat(2, 1fr); }
+      .sidebar { grid-template-columns: 1fr; }
+      .sidebar .side-panel:first-child { grid-column: auto; }
+      .map-help { display: block; }
+      .map-help span { display: block; margin-top: 5px; }
+      .toolbar .phase-badge { width: 100%; margin-bottom: 2px; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div>
+        <div class="brand-kicker">Tactical Defense System</div>
+        <h1>Nexus Defense</h1>
+        <p class="subtitle">Build a defense. Hold the line. Defeat 12 waves.</p>
+      </div>
+      <div class="stats" aria-label="Game status">
+        <div class="stat"><span class="stat-label">Lives</span><span class="stat-value red" id="livesValue">20</span></div>
+        <div class="stat"><span class="stat-label">Gold</span><span class="stat-value gold" id="cashValue">320 G</span></div>
+        <div class="stat"><span class="stat-label">Wave</span><span class="stat-value" id="waveValue">1 / 12</span></div>
+        <div class="stat"><span class="stat-label">Enemies</span><span class="stat-value" id="enemyValue">—</span></div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel map-panel" aria-label="Playfield">
+        <div class="toolbar">
+          <div class="phase-badge" id="phaseBadge">Build Phase</div>
+          <button class="primary" id="startWaveBtn" type="button">Start Wave 1</button>
+          <button id="speedBtn" type="button">Speed 1×</button>
+          <button id="pauseBtn" type="button" disabled>Pause</button>
+          <button id="editorToggleBtn" type="button">Map Editor</button>
+        </div>
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="gameCanvas" width="960" height="560" tabindex="0" aria-label="Tower defense playfield with path and tower pads"></canvas>
+          <div class="end-overlay" id="endOverlay" hidden>
+            <div class="end-card">
+              <div class="end-kicker" id="endKicker">Round Over</div>
+              <h2 id="endTitle">Victory!</h2>
+              <p id="endText"></p>
+              <button class="primary" id="restartBtn" type="button">Start New Round</button>
+            </div>
+          </div>
+        </div>
+        <div class="map-help">
+          <div><strong>How to play:</strong> Select a tower in the shop (1–4), then click a highlighted pad. Click a built tower to upgrade or sell it.</div>
+          <span>Space: Wave / Pause · Esc: Clear selection</span>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <section class="panel side-panel">
+          <div class="panel-head"><h2>Command Status</h2><span>Live</span></div>
+          <div class="status-grid">
+            <div class="status-item wide"><label id="waveInfoLabel">Next Wave</label><p id="nextWaveInfo">8× Runner</p></div>
+            <div class="status-item"><label>Scaling</label><p id="waveScaling">HP ×1.00</p></div>
+            <div class="status-item"><label>Wave Goal</label><p id="waveGoal">12 Waves</p></div>
+            <div class="status-item wide"><label>Current Hint</label><p id="statusMessage">Select a tower and click a highlighted pad.</p></div>
+          </div>
+          <p class="economy-note" id="economyInfo">Wave bonus +38 G · plus 5% interest on gold (max. 20 G).</p>
+          <div class="legend" aria-label="Enemy traits">
+            <span><i class="fast"></i>fast</span><span><i class="tank"></i>tanky / armor</span><span><i class="air"></i>flying</span><span><i class="resist"></i>resistant</span>
+          </div>
+        </section>
+
+        <section class="panel side-panel">
+          <div class="panel-head"><h2>Tower Shop</h2><span>Keys 1–4</span></div>
+          <div class="shop-grid" id="shop"></div>
+        </section>
+
+        <section class="panel side-panel">
+          <div class="panel-head"><h2>Selection</h2><span>Upgrade & Sell</span></div>
+          <div class="tower-details" id="towerDetails"><p>Select a built tower on the map.</p></div>
+          <div class="button-row">
+            <button id="upgradeBtn" type="button" disabled>Upgrade</button>
+            <button class="danger" id="sellBtn" type="button" disabled>Sell</button>
+          </div>
+        </section>
+
+        <section class="panel side-panel">
+          <div class="panel-head"><h2 id="balanceTitle">Balance Meter</h2><span>rough analysis</span></div>
+          <div class="balance-top">
+            <div class="balance-score" id="balanceScore">–</div>
+            <div><div class="balance-rating" id="balanceRating">Ready for Wave 1</div><div class="balance-sub">Evaluated after every wave clear</div></div>
+          </div>
+          <div class="balance-bar-track"><div class="balance-bar" id="balanceBar"></div></div>
+          <p class="balance-text" id="balanceText">Start a wave to evaluate kills, leaks, and your towers' coverage.</p>
+          <div class="balance-details" id="balanceDetails"></div>
+        </section>
+
+        <section class="panel side-panel editor-panel" id="editorPanel" hidden>
+          <div class="panel-head"><h2>Map Editor</h2><span>build phase only</span></div>
+          <div class="editor-modes">
+            <button class="small active" id="editorWaypointBtn" type="button">Waypoints</button>
+            <button class="small" id="editorPadBtn" type="button">Tower Pads</button>
+          </div>
+          <p class="editor-hint" id="editorHint">Select a numbered inner waypoint, then click a new target cell.</p>
+          <div class="button-row">
+            <button class="small" id="removeWaypointBtn" type="button" disabled>Remove Waypoint</button>
+            <button class="small" id="resetPathBtn" type="button">Reset Path</button>
+          </div>
+          <div class="button-row" style="margin-top:7px"><button class="small primary" id="closeEditorBtn" type="button">Done Editing</button></div>
+        </section>
+      </aside>
+    </main>
+
+    <footer>
+      <details class="dev-note">
+        <summary>Developer Note: Balancing &amp; Enemy Scaling</summary>
+        <p>Enemies receive a multiplicative HP factor per wave along with slightly increasing speed. Kill bounties, a wave bonus, and a small interest bonus keep the economy flexible. The balance meter roughly compares estimated effective DPS and air/resistance coverage against wave threat, rewarding a clean wave with an efficiency rating. All values are defined as constants in the script.</p>
+      </details>
+    </footer>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    'use strict';
+
+    // ENTWICKLERNOTIZ: Die Wellen-Skalierung ist bewusst einfach und transparent:
+    // hpScale = 1 + 0.14*(welle-1) + 0.012*(welle-1)^2,
+    // speedScale wächst begrenzt mit 2.5% pro Welle. Die Balancing-Anzeige nutzt
+    // nach dem Clear geschätzte Effective-DPS, Leaks und Tower-Deckung als groben
+    // Strategie Indikator; sie ist keine exakte Simulator-Vorhersage.
+    const COLS = 24;
+    const ROWS = 14;
+    const CELL = 40;
+    const WIDTH = COLS * CELL;
+    const HEIGHT = ROWS * CELL;
+    const TOTAL_WAVES = 12;
+    const START_CASH = 320;
+    const START_LIVES = 20;
+    const MIN_PADS = 6;
+
+    const TOWER_TYPES = {
+      gun: {
+        name: 'Cannon', short: 'C', cost: 70, color: '#ffc857', air: false,
+        range: 150, cooldown: .62, damage: 24, projectileSpeed: 440,
+        role: 'Cheap and reliable: fast single-target shots against ground only.'
+      },
+      frost: {
+        name: 'Frost Tower', short: 'F', cost: 90, color: '#63e6e2', air: true,
+        range: 128, cooldown: 1.25, damage: 8, splash: 58, slow: .46, slowDuration: 2.2,
+        role: 'Area effect and enemy slow. Hits ground and air.'
+      },
+      shock: {
+        name: 'Shock Tower', short: 'S', cost: 120, color: '#c49bff', air: true,
+        range: 148, cooldown: 1.08, damage: 30, chains: 3, chainRange: 96,
+        role: 'Chain lightning: ignores armor and resistances. Strong against Hollow and Tanky enemies.'
+      },
+      rocket: {
+        name: 'Rocket Silo', short: 'R', cost: 140, color: '#70a7ff', air: true, airPriority: true,
+        range: 190, cooldown: 1.8, damage: 46, splash: 66, projectileSpeed: 300,
+        role: 'Long range with splash damage. Prioritizes flying enemies.'
+      }
+    };
+
+    const ENEMY_TYPES = {
+      runner: { name: 'Runner', hp: 32, speed: 95, reward: 7, leak: 1, radius: 9, color: '#ffc857' },
+      tank: { name: 'Giant', hp: 150, speed: 42, reward: 14, leak: 3, radius: 13, color: '#a6b4bd', armor: .28 },
+      flyer: { name: 'Drake', hp: 58, speed: 78, reward: 10, leak: 2, radius: 11, color: '#70a7ff', flying: true },
+      resistant: { name: 'Hollow', hp: 85, speed: 58, reward: 12, leak: 2, radius: 11, color: '#c49bff', resistance: .38 },
+      boss: { name: 'Nexus Boss', hp: 500, speed: 32, reward: 60, leak: 10, radius: 17, color: '#ff7285', armor: .2, resistance: .25, boss: true }
+    };
+
+    const DAMAGE_SOURCES = {
+      gun: { kind: 'physical' },
+      rocket: { kind: 'physical' },
+      frost: { kind: 'magic' },
+      shock: { kind: 'energy', ignoresArmor: true, ignoresResistance: true }
+    };
+
+    const DEFAULT_WAYPOINTS = [
+      { x: 0, y: 7 }, { x: 4, y: 7 }, { x: 4, y: 2 }, { x: 10, y: 2 },
+      { x: 10, y: 11 }, { x: 16, y: 11 }, { x: 16, y: 4 }, { x: 23, y: 4 }
+    ];
+    const PAD_CANDIDATES = [
+      { x: 2, y: 5 }, { x: 3, y: 9 }, { x: 6, y: 5 }, { x: 8, y: 4 },
+      { x: 7, y: 9 }, { x: 12, y: 7 }, { x: 14, y: 8 }, { x: 18, y: 7 },
+      { x: 20, y: 7 }, { x: 21, y: 2 }, { x: 13, y: 4 }, { x: 5, y: 11 },
+      { x: 2, y: 2 }, { x: 19, y: 10 }
+    ];
+    const DEFAULT_PAD_ENABLED = PAD_CANDIDATES.map((_, i) => i < 12);
+
+    const $ = id => document.getElementById(id);
+    const canvas = $('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let cash = START_CASH;
+    let lives = START_LIVES;
+    let wave = 1;
+    let gameState = 'build'; // build | wave | victory | defeat
+    let towers = [];
+    let enemies = [];
+    let projectiles = [];
+    let effects = [];
+    let waveQueue = [];
+    let selectedBuild = null;
+    let selectedTower = null;
+    let hoverCell = null;
+    let editorOpen = false;
+    let editorMode = 'waypoint';
+    let editorSelectedWaypoint = null;
+    let speed = 1;
+    let paused = false;
+    let gameTime = 0;
+    let spawnTimer = 0;
+    let nextEnemyId = 1;
+    let nextTowerId = 1;
+    let toastTimer = null;
+    let lastReport = null;
+    let waveStats = freshWaveStats();
+    let prepSpent = 0;
+
+    let waypoints = cloneWaypoints(DEFAULT_WAYPOINTS);
+    let padEnabled = DEFAULT_PAD_ENABLED.slice();
+    let pathCells = [];
+    let pathPoints = [];
+    let pathCumulative = [0];
+    let totalPathLength = 1;
+
+    function freshWaveStats() {
+      return { kills: 0, leaks: 0, earned: 0, spent: 0, livesLost: 0 };
+    }
+    function cloneWaypoints(points) { return points.map(p => ({ x: p.x, y: p.y })); }
+    function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+    function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+    function formatNumber(value) { return Math.round(value).toLocaleString('en-US'); }
+
+    function generatePath(points) {
+      const cells = [];
+      for (let i = 0; i < points.length - 1; i++) {
+        const a = points[i];
+        const b = points[i + 1];
+        if (i === 0) cells.push({ x: a.x, y: a.y });
+        let x = a.x;
+        let y = a.y;
+        const moveX = () => {
+          while (x !== b.x) { x += Math.sign(b.x - x); cells.push({ x, y }); }
+        };
+        const moveY = () => {
+          while (y !== b.y) { y += Math.sign(b.y - y); cells.push({ x, y }); }
+        };
+        // Abwechselnde L-Führungen erzeugen mehrere Wegvarianten ohne Diagonalen.
+        if (i % 2 === 0) { moveX(); moveY(); } else { moveY(); moveX(); }
+      }
+      return cells;
+    }
+
+    function pathHasCell(cells, x, y) {
+      return cells.some(c => c.x === x && c.y === y);
+    }
+
+    function rebuildPath() {
+      pathCells = generatePath(waypoints);
+      pathPoints = pathCells.map(c => ({ x: c.x * CELL + CELL / 2, y: c.y * CELL + CELL / 2 }));
+      pathCumulative = [0];
+      totalPathLength = 0;
+      for (let i = 1; i < pathPoints.length; i++) {
+        totalPathLength += distance(pathPoints[i - 1], pathPoints[i]);
+        pathCumulative.push(totalPathLength);
+      }
+      if (totalPathLength <= 0) totalPathLength = 1;
+    }
+
+    function pointAtDistance(value) {
+      const d = clamp(value, 0, totalPathLength);
+      let i = 1;
+      while (i < pathCumulative.length - 1 && pathCumulative[i] < d) i++;
+      const a = pathPoints[i - 1] || pathPoints[0];
+      const b = pathPoints[i] || a;
+      const start = pathCumulative[i - 1] || 0;
+      const end = pathCumulative[i] || totalPathLength;
+      const t = end === start ? 0 : (d - start) / (end - start);
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, angle: Math.atan2(b.y - a.y, b.x - a.x) };
+    }
+
+    function getTowerAtPad(padIndex) {
+      return towers.find(t => t.padIndex === padIndex);
+    }
+
+    function validatePath(cells, enabled = padEnabled) {
+      if (cells.length < 18 || cells.length > 110) return 'The path must remain between 18 and 110 cells long.';
+      const hitsTower = towers.some(t => {
+        const p = PAD_CANDIDATES[t.padIndex];
+        return pathHasCell(cells, p.x, p.y);
+      });
+      if (hitsTower) return 'The path cannot pass through an already built tower.';
+      const available = enabled.filter((on, i) => {
+        const p = PAD_CANDIDATES[i];
+        return on && !pathHasCell(cells, p.x, p.y);
+      }).length;
+      if (available < MIN_PADS) return `At least ${MIN_PADS} tower pads must remain free.`;
+      return '';
+    }
+
+    function syncPadAvailability() {
+      padEnabled = padEnabled.map((on, i) => {
+        const p = PAD_CANDIDATES[i];
+        return on && !pathHasCell(pathCells, p.x, p.y);
+      });
+      let count = padEnabled.filter(Boolean).length;
+      // Nach einer Wegänderung nicht mehr als nötig automatisch Plätze freischalten.
+      for (let i = 0; i < padEnabled.length && count < MIN_PADS; i++) {
+        const p = PAD_CANDIDATES[i];
+        if (!padEnabled[i] && !pathHasCell(pathCells, p.x, p.y) && !getTowerAtPad(i)) {
+          padEnabled[i] = true;
+          count++;
+        }
+      }
+    }
+
+    function tryMoveWaypoint(index, cell) {
+      if (index <= 0 || index >= waypoints.length - 1) return;
+      const next = cloneWaypoints(waypoints);
+      next[index] = { x: cell.x, y: cell.y };
+      const duplicate = next.some((p, i) => i !== index && p.x === cell.x && p.y === cell.y);
+      if (duplicate) { toast('Waypoints must be on distinct cells.'); return; }
+      const cells = generatePath(next);
+      const error = validatePath(cells);
+      if (error) { toast(error); return; }
+      waypoints = next;
+      rebuildPath();
+      syncPadAvailability();
+      editorSelectedWaypoint = null;
+      toast('Waypoint moved. Path reconnected.');
+      updateUI();
+    }
+
+    function removeSelectedWaypoint() {
+      if (editorSelectedWaypoint === null) { toast('Select an inner waypoint first.'); return; }
+      if (waypoints.length <= 3) { toast('At least one inner waypoint is required.'); return; }
+      const next = cloneWaypoints(waypoints);
+      next.splice(editorSelectedWaypoint, 1);
+      const cells = generatePath(next);
+      const error = validatePath(cells);
+      if (error) { toast(error); return; }
+      waypoints = next;
+      rebuildPath();
+      syncPadAvailability();
+      editorSelectedWaypoint = null;
+      toast('Waypoint removed.');
+      updateUI();
+    }
+
+    function resetPath() {
+      const defaultPoints = cloneWaypoints(DEFAULT_WAYPOINTS);
+      const cells = generatePath(defaultPoints);
+      let candidateEnabled = padEnabled.map((on, i) => {
+        const p = PAD_CANDIDATES[i];
+        return !pathHasCell(cells, p.x, p.y) && (on || !!getTowerAtPad(i));
+      });
+      let count = candidateEnabled.filter(Boolean).length;
+      for (let i = 0; i < candidateEnabled.length && count < MIN_PADS; i++) {
+        const p = PAD_CANDIDATES[i];
+        if (!candidateEnabled[i] && !pathHasCell(cells, p.x, p.y) && !getTowerAtPad(i)) {
+          candidateEnabled[i] = true;
+          count++;
+        }
+      }
+      const error = validatePath(cells, candidateEnabled);
+      if (error) { toast(error); return; }
+      waypoints = defaultPoints;
+      padEnabled = candidateEnabled;
+      rebuildPath();
+      syncPadAvailability();
+      editorSelectedWaypoint = null;
+      toast('Default path restored.');
+      updateUI();
+    }
+
+    function togglePad(index) {
+      const p = PAD_CANDIDATES[index];
+      if (pathHasCell(pathCells, p.x, p.y)) { toast('This cell is part of the path.'); return; }
+      if (getTowerAtPad(index)) { toast('Sell the tower first to modify this pad.'); return; }
+      if (padEnabled[index] && padEnabled.filter(Boolean).length <= MIN_PADS) {
+        toast(`At least ${MIN_PADS} tower pads are required.`); return;
+      }
+      padEnabled[index] = !padEnabled[index];
+      toast(padEnabled[index] ? 'Tower pad enabled.' : 'Tower pad disabled.');
+      updateUI();
+    }
+
+    function getWaveComposition(waveNumber) {
+      const count = 6 + waveNumber * 2;
+      let pool;
+      if (waveNumber === 1) pool = ['runner'];
+      else if (waveNumber === 2) pool = ['runner', 'tank'];
+      else if (waveNumber === 3) pool = ['runner', 'flyer'];
+      else if (waveNumber === 4) pool = ['runner', 'resistant', 'tank'];
+      else pool = ['runner', 'tank', 'flyer', 'resistant'];
+      const composition = [];
+      for (let i = 0; i < count; i++) composition.push(pool[(i + waveNumber) % pool.length]);
+      if (waveNumber % 5 === 0 || waveNumber === TOTAL_WAVES) composition.push('boss');
+      return composition;
+    }
+
+    function getWaveConfig(waveNumber) {
+      const n = waveNumber - 1;
+      return {
+        hpScale: 1 + .14 * n + .012 * n * n,
+        speedScale: Math.min(1.35, 1 + .025 * n),
+        spawnInterval: Math.max(.35, .72 - n * .025)
+      };
+    }
+
+    function compositionSummary(composition) {
+      const counts = {};
+      composition.forEach(type => { counts[type] = (counts[type] || 0) + 1; });
+      return Object.entries(counts).map(([type, count]) => `${count}× ${ENEMY_TYPES[type].name}`).join(' · ');
+    }
+
+    function statsFor(tower) {
+      const def = TOWER_TYPES[tower.type];
+      const level = tower.level;
+      const stats = {
+        damage: def.damage * (1 + .45 * (level - 1)),
+        range: def.range + 14 * (level - 1),
+        cooldown: def.cooldown * Math.pow(.9, level - 1),
+        splash: def.splash ? def.splash + 8 * (level - 1) : 0,
+        slow: def.slow ? Math.min(.75, def.slow + .08 * (level - 1)) : 0,
+        slowDuration: def.slowDuration ? def.slowDuration + .25 * (level - 1) : 0,
+        chains: def.chains ? def.chains + level - 1 : 0,
+        chainRange: def.chainRange ? def.chainRange + 10 * (level - 1) : 0,
+        projectileSpeed: def.projectileSpeed || 0
+      };
+      return stats;
+    }
+
+    function upgradeCost(tower) {
+      return Math.round(TOWER_TYPES[tower.type].cost * (.6 + .3 * tower.level));
+    }
+
+    function sellValue(tower) { return Math.floor(tower.invested * .7); }
+
+    function toast(message) {
+      const el = $('toast');
+      el.textContent = message;
+      el.classList.add('show');
+      $('statusMessage').textContent = message;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    function selectBuild(type) {
+      if (!TOWER_TYPES[type]) return;
+      if (editorOpen) { toast('Close the Map Editor first.'); return; }
+      if (gameState === 'victory' || gameState === 'defeat') return;
+      selectedBuild = selectedBuild === type ? null : type;
+      selectedTower = null;
+      updateUI();
+    }
+
+    function placeTower(padIndex, type) {
+      const def = TOWER_TYPES[type];
+      if (!def || !padEnabled[padIndex] || getTowerAtPad(padIndex)) return;
+      if (cash < def.cost) { toast(`Not enough gold: ${def.name} costs ${def.cost} G.`); return; }
+      const p = PAD_CANDIDATES[padIndex];
+      cash -= def.cost;
+      if (gameState === 'wave') waveStats.spent += def.cost;
+      else prepSpent += def.cost;
+      const tower = {
+        id: nextTowerId++, type, padIndex, level: 1, invested: def.cost,
+        x: p.x * CELL + CELL / 2, y: p.y * CELL + CELL / 2,
+        cooldown: 0, angle: -Math.PI / 2
+      };
+      towers.push(tower);
+      selectedTower = tower;
+      selectedBuild = null;
+      toast(`${def.name} built. Click the tower for upgrades.`);
+      updateUI();
+    }
+
+    function upgradeSelected() {
+      const tower = selectedTower;
+      if (!tower || !towers.includes(tower)) return;
+      if (gameState === 'victory' || gameState === 'defeat') return;
+      if (tower.level >= 3) { toast('This tower has already reached level 3.'); return; }
+      const cost = upgradeCost(tower);
+      if (cash < cost) { toast(`Upgrade requires ${cost} G.`); return; }
+      cash -= cost;
+      tower.invested += cost;
+      tower.level++;
+      if (gameState === 'wave') waveStats.spent += cost;
+      else prepSpent += cost;
+      toast(`${TOWER_TYPES[tower.type].name} upgraded to level ${tower.level}.`);
+      updateUI();
+    }
+
+    function sellSelected() {
+      const tower = selectedTower;
+      if (!tower || !towers.includes(tower)) return;
+      if (gameState === 'victory' || gameState === 'defeat') return;
+      const refund = sellValue(tower);
+      cash += refund;
+      if (gameState === 'wave') waveStats.spent = Math.max(0, waveStats.spent - refund);
+      else prepSpent = Math.max(0, prepSpent - refund);
+      towers = towers.filter(t => t.id !== tower.id);
+      selectedTower = null;
+      toast(`${TOWER_TYPES[tower.type].name} sold: +${refund} G.`);
+      updateUI();
+    }
+
+    function spawnEnemy(type) {
+      const base = ENEMY_TYPES[type];
+      const config = getWaveConfig(wave);
+      const hp = base.hp * config.hpScale;
+      const start = pointAtDistance(0);
+      const enemy = {
+        id: nextEnemyId++, type, hp, maxHp: hp,
+        speed: base.speed * config.speedScale,
+        reward: Math.round(base.reward * (1 + .025 * (wave - 1))),
+        leak: base.leak, radius: base.radius, color: base.color,
+        armor: base.armor || 0, resistance: base.resistance || 0,
+        flying: !!base.flying, boss: !!base.boss,
+        dist: 0, x: start.x, y: start.y, angle: start.angle,
+        slowUntil: 0, slowAmount: 0, dead: false
+      };
+      enemies.push(enemy);
+    }
+
+    function damageEnemy(enemy, amount, source) {
+      if (!enemy || enemy.dead) return;
+      let dealt = amount;
+      if (source.kind === 'physical' && enemy.armor && !source.ignoresArmor) dealt *= 1 - enemy.armor;
+      if (enemy.resistance && !source.ignoresResistance) dealt *= 1 - enemy.resistance;
+      enemy.hp -= dealt;
+      if (enemy.hp <= 0) {
+        enemy.dead = true;
+        cash += enemy.reward;
+        waveStats.kills++;
+        waveStats.earned += enemy.reward;
+        effects.push({ type: 'text', x: enemy.x, y: enemy.y - 12, text: `+${enemy.reward}`, color: '#ffc857', life: .8, maxLife: .8 });
+        effects.push({ type: 'explosion', x: enemy.x, y: enemy.y, radius: enemy.radius * 1.8, color: enemy.color, life: .28, maxLife: .28 });
+      }
+    }
+
+    function applySlow(enemy, amount, duration) {
+      if (enemy.dead) return;
+      const flyingFactor = enemy.flying ? .65 : 1;
+      enemy.slowAmount = Math.max(enemy.slowAmount, amount * flyingFactor);
+      enemy.slowUntil = Math.max(enemy.slowUntil, gameTime + duration);
+    }
+
+    function canTowerHit(tower, enemy) {
+      const def = TOWER_TYPES[tower.type];
+      return !enemy.dead && (!enemy.flying || def.air);
+    }
+
+    function chooseTarget(tower, stats) {
+      const candidates = enemies.filter(enemy => canTowerHit(tower, enemy) && distance(tower, enemy) <= stats.range);
+      candidates.sort((a, b) => {
+        if (TOWER_TYPES[tower.type].airPriority && a.flying !== b.flying) return a.flying ? -1 : 1;
+        return b.dist - a.dist;
+      });
+      return candidates[0] || null;
+    }
+
+    function jaggedPoints(points) {
+      if (points.length < 2) return points;
+      const result = [points[0]];
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1];
+        const b = points[i];
+        const mx = (a.x + b.x) / 2 + (Math.random() - .5) * 18;
+        const my = (a.y + b.y) / 2 + (Math.random() - .5) * 18;
+        result.push({ x: mx, y: my }, b);
+      }
+      return result;
+    }
+
+    function fireTower(tower, target, stats) {
+      const def = TOWER_TYPES[tower.type];
+      const source = DAMAGE_SOURCES[tower.type];
+      tower.angle = Math.atan2(target.y - tower.y, target.x - tower.x);
+      if (tower.type === 'gun' || tower.type === 'rocket') {
+        projectiles.push({
+          type: tower.type, x: tower.x, y: tower.y, target,
+          speed: stats.projectileSpeed, damage: stats.damage,
+          splash: stats.splash || 0, source, angle: tower.angle,
+          color: def.color
+        });
+      } else if (tower.type === 'frost') {
+        const affected = enemies.filter(enemy => canTowerHit(tower, enemy) && distance(target, enemy) <= stats.splash);
+        affected.forEach(enemy => {
+          damageEnemy(enemy, stats.damage * (enemy === target ? 1 : .7), source);
+          applySlow(enemy, stats.slow, stats.slowDuration);
+        });
+        effects.push({ type: 'frost', x: target.x, y: target.y, radius: stats.splash, color: def.color, life: .5, maxLife: .5 });
+      } else if (tower.type === 'shock') {
+        const hit = new Set();
+        const points = [{ x: tower.x, y: tower.y }];
+        let current = target;
+        for (let i = 0; i < stats.chains && current; i++) {
+          hit.add(current.id);
+          points.push({ x: current.x, y: current.y });
+          damageEnemy(current, stats.damage * Math.pow(.85, i), source);
+          let next = null;
+          let best = stats.chainRange;
+          enemies.forEach(enemy => {
+            if (enemy.dead || hit.has(enemy.id) || !canTowerHit(tower, enemy)) return;
+            const d = distance(current, enemy);
+            if (d <= best) { best = d; next = enemy; }
+          });
+          current = next;
+        }
+        effects.push({ type: 'lightning', points: jaggedPoints(points), color: def.color, life: .24, maxLife: .24 });
+      }
+      tower.cooldown = stats.cooldown;
+    }
+
+    function updateTowers(dt) {
+      towers.forEach(tower => {
+        tower.cooldown -= dt;
+        if (tower.cooldown > 0) return;
+        const stats = statsFor(tower);
+        const target = chooseTarget(tower, stats);
+        if (target) fireTower(tower, target, stats);
+      });
+    }
+
+    function updateEnemies(dt) {
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const enemy = enemies[i];
+        if (enemy.dead) { enemies.splice(i, 1); continue; }
+        const slowed = enemy.slowUntil > gameTime;
+        const currentSpeed = enemy.speed * (slowed ? 1 - enemy.slowAmount : 1);
+        enemy.dist += currentSpeed * dt;
+        const position = pointAtDistance(enemy.dist);
+        enemy.x = position.x;
+        enemy.y = position.y;
+        enemy.angle = position.angle;
+        if (enemy.dist >= totalPathLength) {
+          enemy.dead = true;
+          lives -= enemy.leak;
+          waveStats.leaks++;
+          waveStats.livesLost += enemy.leak;
+          effects.push({ type: 'text', x: enemy.x, y: enemy.y - 15, text: `−${enemy.leak} Lives`, color: '#ff7285', life: 1, maxLife: 1 });
+          enemies.splice(i, 1);
+          if (lives <= 0) {
+            lives = 0;
+            gameState = 'defeat';
+            paused = false;
+            toast('The Nexus line has fallen.');
+            updateUI();
+            return;
+          }
+        }
+      }
+    }
+
+    function hitProjectile(projectile) {
+      const target = projectile.target;
+      if (!target || target.dead) return;
+      if (projectile.splash > 0) {
+        const x = target.x;
+        const y = target.y;
+        enemies.forEach(enemy => {
+          if (enemy.dead) return;
+          if (Math.hypot(enemy.x - x, enemy.y - y) <= projectile.splash) {
+            damageEnemy(enemy, projectile.damage * (enemy === target ? 1 : .65), projectile.source);
+          }
+        });
+        effects.push({ type: 'explosion', x, y, radius: projectile.splash, color: projectile.color, life: .38, maxLife: .38 });
+      } else {
+        damageEnemy(target, projectile.damage, projectile.source);
+        effects.push({ type: 'hit', x: target.x, y: target.y, color: projectile.color, life: .18, maxLife: .18 });
+      }
+    }
+
+    function updateProjectiles(dt) {
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const projectile = projectiles[i];
+        const target = projectile.target;
+        if (!target || target.dead) { projectiles.splice(i, 1); continue; }
+        const dx = target.x - projectile.x;
+        const dy = target.y - projectile.y;
+        const d = Math.hypot(dx, dy);
+        const step = projectile.speed * dt;
+        projectile.angle = Math.atan2(dy, dx);
+        if (d <= step + 7) {
+          projectile.x = target.x;
+          projectile.y = target.y;
+          hitProjectile(projectile);
+          projectiles.splice(i, 1);
+        } else {
+          projectile.x += dx / d * step;
+          projectile.y += dy / d * step;
+        }
+      }
+    }
+
+    function startWave() {
+      if (gameState !== 'build') return;
+      if (editorOpen) { toast('Close the Map Editor before starting the wave.'); return; }
+      waveQueue = getWaveComposition(wave);
+      waveStats = freshWaveStats();
+      waveStats.spent = prepSpent;
+      spawnTimer = .12;
+      gameState = 'wave';
+      paused = false;
+      selectedBuild = null;
+      selectedTower = null;
+      toast(`Wave ${wave} starting: ${compositionSummary(waveQueue)}.`);
+      updateUI();
+    }
+
+    function calculateBalanceReport(completedWave, clearBonus, interest) {
+      const config = getWaveConfig(completedWave);
+      const composition = getWaveComposition(completedWave);
+      const totalHp = composition.reduce((sum, type) => sum + ENEMY_TYPES[type].hp * config.hpScale, 0);
+      const averageSpeed = composition.reduce((sum, type) => sum + ENEMY_TYPES[type].speed * config.speedScale, 0) / composition.length;
+      const estimatedDuration = Math.max(12, totalPathLength / Math.max(20, averageSpeed) + composition.length * config.spawnInterval * .5);
+      const threatRate = totalHp / estimatedDuration;
+      let effectiveDps = 0;
+      towers.forEach(tower => {
+        const stats = statsFor(tower);
+        let dps = stats.damage / stats.cooldown;
+        if (tower.type === 'shock') dps *= Math.min(3, stats.chains);
+        if (tower.type === 'frost') dps *= 1.3;
+        if (tower.type === 'rocket') dps *= 1.25;
+        effectiveDps += dps;
+      });
+      const hasAir = towers.some(t => TOWER_TYPES[t.type].air);
+      const hasSlow = towers.some(t => t.type === 'frost');
+      const hasResistCounter = towers.some(t => t.type === 'shock');
+      const hasSplash = towers.some(t => t.type === 'rocket' || t.type === 'frost');
+      let coverage = 0;
+      coverage += hasAir ? 6 : -18;
+      coverage += hasSlow ? 4 : 0;
+      coverage += hasResistCounter ? 5 : 0;
+      coverage += hasSplash ? 4 : 0;
+      const events = waveStats.kills + waveStats.leaks;
+      const killRatio = events ? waveStats.kills / events : 1;
+      const powerRatio = effectiveDps / Math.max(1, threatRate);
+      const score = clamp(Math.round(killRatio * 55 + Math.min(25, powerRatio * 20) + coverage - waveStats.livesLost * 4), 0, 100);
+      let rating = 'Risky';
+      if (score >= 85) rating = 'Very Efficient';
+      else if (score >= 65) rating = 'Stable';
+      else if (score >= 45) rating = 'Under Pressure';
+      let tip = 'Your strategy is holding. Use the interest bonus for an upgrade or another tower.';
+      if (!hasAir) tip = 'Warning: Flying enemies require Frost, Shock, or Rocket Silo.';
+      else if (waveStats.leaks > 0) tip = 'Leaks cost lives. Prioritize upgrades on pads with long path coverage.';
+      else if (!hasResistCounter && composition.includes('resistant')) tip = 'The Shock Tower ignores resistances and is valuable against Hollow enemies.';
+      else if (cash < 100) tip = 'Gold is tight. Selling refunds 70% of your invested capital.';
+      return {
+        wave: completedWave, score, rating, tip,
+        kills: waveStats.kills, leaks: waveStats.leaks, livesLost: waveStats.livesLost,
+        earned: waveStats.earned + clearBonus + interest, spent: waveStats.spent,
+        dps: Math.round(effectiveDps), threat: Math.round(threatRate)
+      };
+    }
+
+    function completeWave() {
+      if (gameState !== 'wave') return;
+      const completed = wave;
+      const clearBonus = 30 + completed * 8;
+      const interest = Math.min(20, Math.floor(cash * .05));
+      cash += clearBonus + interest;
+      lastReport = calculateBalanceReport(completed, clearBonus, interest);
+      prepSpent = 0;
+      projectiles = [];
+      if (completed >= TOTAL_WAVES) {
+        gameState = 'victory';
+        toast(`Victory! Wave ${completed} cleared with ${lives} lives remaining.`);
+      } else {
+        wave = completed + 1;
+        gameState = 'build';
+        toast(`Wave ${completed} cleared: +${clearBonus} G wave bonus, +${interest} G interest.`);
+      }
+      paused = false;
+      updateUI();
+    }
+
+    function updateWave(dt) {
+      if (gameState !== 'wave') return;
+      const config = getWaveConfig(wave);
+      if (waveQueue.length) {
+        spawnTimer -= dt;
+        while (spawnTimer <= 0 && waveQueue.length) {
+          spawnEnemy(waveQueue.shift());
+          spawnTimer += config.spawnInterval;
+        }
+      }
+      updateTowers(dt);
+      if (gameState !== 'wave') return;
+      updateEnemies(dt);
+      if (gameState !== 'wave') return;
+      updateProjectiles(dt);
+      enemies = enemies.filter(enemy => !enemy.dead);
+      if (!waveQueue.length && enemies.length === 0) completeWave();
+    }
+
+    function updateEffects(dt) {
+      effects.forEach(effect => { effect.life -= dt; });
+      effects = effects.filter(effect => effect.life > 0);
+    }
+
+    function renderShop() {
+      $('shop').innerHTML = Object.entries(TOWER_TYPES).map(([type, def]) => `
+        <article class="shop-card ${type}" data-type="${type}">
+          <div class="shop-card-top"><span class="tower-glyph">${def.short}</span><h3>${def.name}</h3></div>
+          <p class="role">${def.role}</p>
+          <button type="button" data-build="${type}">${def.cost} G · Build</button>
+        </article>`).join('');
+    }
+
+    function renderTowerPanel() {
+      const tower = selectedTower && towers.includes(selectedTower) ? selectedTower : null;
+      if (!tower) {
+        selectedTower = null;
+        $('towerDetails').innerHTML = '<p>Select a built tower on the map.</p><p class="muted">Upgrading increases damage, range, and fire rate.</p>';
+        $('upgradeBtn').disabled = true;
+        $('sellBtn').disabled = true;
+        return;
+      }
+      const def = TOWER_TYPES[tower.type];
+      const stats = statsFor(tower);
+      const cost = upgradeCost(tower);
+      const ended = gameState === 'victory' || gameState === 'defeat';
+      $('towerDetails').innerHTML = `
+        <p><strong>${def.name} · Level ${tower.level}/3</strong></p>
+        <div class="detail-stats"><span>Damage ${Math.round(stats.damage)}</span><span>Range ${Math.round(stats.range)}</span><span>Cooldown ${stats.cooldown.toFixed(2)}s</span></div>
+        <p class="muted">${def.role}</p>`;
+      $('upgradeBtn').textContent = tower.level >= 3 ? 'Max Level' : `Upgrade · ${cost} G`;
+      $('upgradeBtn').disabled = ended || tower.level >= 3 || cash < cost || editorOpen;
+      $('sellBtn').textContent = `Sell · +${sellValue(tower)} G`;
+      $('sellBtn').disabled = ended || editorOpen;
+    }
+
+    function renderBalance() {
+      if (!lastReport) {
+        $('balanceTitle').textContent = 'Balance Meter';
+        $('balanceScore').textContent = '–';
+        $('balanceScore').style.color = 'var(--cyan)';
+        $('balanceScore').style.borderColor = 'var(--cyan)';
+        $('balanceRating').textContent = `Ready for Wave ${wave}`;
+        $('balanceBar').style.width = '0';
+        $('balanceBar').style.background = 'var(--cyan)';
+        $('balanceText').textContent = "Start a wave to evaluate kills, leaks, and your towers' coverage.";
+        $('balanceDetails').textContent = '';
+        return;
+      }
+      const report = lastReport;
+      $('balanceTitle').textContent = `Balance · Wave ${report.wave}`;
+      $('balanceScore').textContent = report.score;
+      $('balanceRating').textContent = report.rating;
+      $('balanceBar').style.width = `${report.score}%`;
+      $('balanceBar').style.background = report.score >= 65 ? 'var(--green)' : report.score >= 45 ? 'var(--gold)' : 'var(--red)';
+      $('balanceScore').style.color = report.score >= 65 ? 'var(--green)' : report.score >= 45 ? 'var(--gold)' : 'var(--red)';
+      $('balanceScore').style.borderColor = report.score >= 65 ? 'var(--green)' : report.score >= 45 ? 'var(--gold)' : 'var(--red)';
+      $('balanceText').textContent = report.tip;
+      $('balanceDetails').textContent = `${report.kills} kills · ${report.leaks} leaks · +${report.earned} G earned · −${report.spent} G spent · ${report.dps} est. DPS`;
+    }
+
+    function updateEditorUI() {
+      $('editorPanel').hidden = !editorOpen;
+      $('editorWaypointBtn').classList.toggle('active', editorMode === 'waypoint');
+      $('editorPadBtn').classList.toggle('active', editorMode === 'pad');
+      $('removeWaypointBtn').disabled = !editorOpen || editorMode !== 'waypoint' || editorSelectedWaypoint === null || waypoints.length <= 3;
+      if (!editorOpen) return;
+      if (editorMode === 'pad') {
+        $('editorHint').textContent = 'Click a gray or teal pad to toggle it on/off. At least 6 pads must remain active.';
+      } else if (editorSelectedWaypoint !== null) {
+        $('editorHint').textContent = `Waypoint ${editorSelectedWaypoint} selected: Click a free target cell. Start and goal are fixed.`;
+      } else {
+        $('editorHint').textContent = 'Select a numbered inner waypoint, then click a new target cell.';
+      }
+    }
+
+    function updateEndOverlay() {
+      const ended = gameState === 'victory' || gameState === 'defeat';
+      $('endOverlay').hidden = !ended;
+      if (!ended) return;
+      if (gameState === 'victory') {
+        $('endKicker').textContent = 'Nexus Saved';
+        $('endTitle').textContent = 'Victory!';
+        $('endText').textContent = `All ${TOTAL_WAVES} waves cleared. ${lives} lives and ${formatNumber(cash)} G remaining.`;
+      } else {
+        $('endKicker').textContent = 'Line Overrun';
+        $('endTitle').textContent = 'Defeat';
+        $('endText').textContent = `You were defeated on wave ${wave}. Use anti-air coverage, slows, and targeted upgrades.`;
+      }
+    }
+
+    function updateHUD() {
+      $('cashValue').textContent = `${formatNumber(cash)} G`;
+      $('livesValue').textContent = lives;
+      $('waveValue').textContent = `${Math.min(wave, TOTAL_WAVES)} / ${TOTAL_WAVES}`;
+      $('enemyValue').textContent = gameState === 'wave' ? enemies.length + waveQueue.length : '—';
+      const phase = $('phaseBadge');
+      phase.className = 'phase-badge';
+      if (gameState === 'wave') { phase.textContent = paused ? 'Paused' : `Wave ${wave} Active`; phase.classList.add('wave'); }
+      else if (gameState === 'victory' || gameState === 'defeat') { phase.textContent = gameState === 'victory' ? 'Victory' : 'Defeat'; phase.classList.add('end'); }
+      else { phase.textContent = editorOpen ? 'Map Editor' : 'Build Phase'; }
+      $('startWaveBtn').textContent = editorOpen ? 'Editor Active' : gameState === 'wave' ? 'Wave Active' : gameState === 'build' ? `Start Wave ${wave}` : 'Round Over';
+      $('startWaveBtn').disabled = gameState !== 'build' || editorOpen;
+      $('speedBtn').textContent = `Speed ${speed}×`;
+      $('pauseBtn').disabled = gameState !== 'wave';
+      $('pauseBtn').textContent = paused ? 'Resume' : 'Pause';
+      $('editorToggleBtn').textContent = editorOpen ? 'Close Editor' : 'Map Editor';
+      $('editorToggleBtn').disabled = gameState !== 'build';
+      const inProgress = gameState === 'wave' || gameState === 'defeat';
+      $('waveInfoLabel').textContent = gameState === 'victory' ? 'Round Status' : inProgress ? 'Current Wave' : 'Next Wave';
+      const composition = getWaveComposition(Math.min(wave, TOTAL_WAVES));
+      $('nextWaveInfo').textContent = gameState === 'victory' ? 'All waves cleared' : compositionSummary(composition);
+      const config = getWaveConfig(Math.min(wave, TOTAL_WAVES));
+      $('waveScaling').textContent = `HP ×${config.hpScale.toFixed(2)} · Speed ×${config.speedScale.toFixed(2)}`;
+      $('waveGoal').textContent = gameState === 'victory' ? 'Nexus Held' : `${TOTAL_WAVES} Waves`;
+      $('economyInfo').textContent = `Wave bonus +${30 + Math.min(wave, TOTAL_WAVES) * 8} G · plus 5% interest on gold (max. 20 G).`;
+      document.querySelectorAll('.shop-card').forEach(card => {
+        const type = card.dataset.type;
+        const def = TOWER_TYPES[type];
+        card.classList.toggle('selected', selectedBuild === type);
+        const button = card.querySelector('button');
+        button.disabled = cash < def.cost || editorOpen || gameState === 'victory' || gameState === 'defeat';
+        button.textContent = cash < def.cost ? `${def.cost} G · Too low` : `${def.cost} G · Build`;
+      });
+    }
+
+    function updateUI() {
+      updateHUD();
+      renderTowerPanel();
+      renderBalance();
+      updateEditorUI();
+      updateEndOverlay();
+    }
+
+    function roundedRect(x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + w - radius, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+      ctx.lineTo(x + w, y + h - radius);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+      ctx.lineTo(x + radius, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    }
+
+    function drawBackground() {
+      ctx.fillStyle = '#0e1b23';
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          ctx.fillStyle = (x + y) % 2 ? 'rgba(34, 59, 65, .18)' : 'rgba(25, 48, 56, .2)';
+          ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+        }
+      }
+      ctx.strokeStyle = 'rgba(100, 145, 151, .09)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= COLS; x++) { ctx.beginPath(); ctx.moveTo(x * CELL, 0); ctx.lineTo(x * CELL, HEIGHT); ctx.stroke(); }
+      for (let y = 0; y <= ROWS; y++) { ctx.beginPath(); ctx.moveTo(0, y * CELL); ctx.lineTo(WIDTH, y * CELL); ctx.stroke(); }
+    }
+
+    function tracePath() {
+      if (!pathPoints.length) return;
+      ctx.beginPath();
+      ctx.moveTo(pathPoints[0].x, pathPoints[0].y);
+      for (let i = 1; i < pathPoints.length; i++) ctx.lineTo(pathPoints[i].x, pathPoints[i].y);
+    }
+
+    function drawPath() {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      tracePath(); ctx.strokeStyle = '#071117'; ctx.lineWidth = 35; ctx.stroke();
+      tracePath(); ctx.strokeStyle = '#2b4248'; ctx.lineWidth = 29; ctx.stroke();
+      tracePath(); ctx.strokeStyle = '#3c5558'; ctx.lineWidth = 2; ctx.setLineDash([7, 12]); ctx.stroke();
+      ctx.setLineDash([]);
+      pathCells.forEach(cell => {
+        ctx.strokeStyle = 'rgba(117, 155, 153, .12)';
+        ctx.strokeRect(cell.x * CELL + 5, cell.y * CELL + 5, CELL - 10, CELL - 10);
+      });
+      const start = pathPoints[0];
+      const goal = pathPoints[pathPoints.length - 1];
+      ctx.fillStyle = '#63e6e2';
+      ctx.beginPath(); ctx.arc(start.x, start.y, 10 + Math.sin(gameTime * 3) * 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0e1b23'; ctx.beginPath(); ctx.arc(start.x, start.y, 4, 0, Math.PI * 2); ctx.fill();
+      const pulse = 15 + Math.sin(gameTime * 4) * 2;
+      ctx.strokeStyle = '#ffc857'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(goal.x, goal.y, pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#ffc857'; ctx.beginPath(); ctx.arc(goal.x, goal.y, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '700 10px system-ui'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#63e6e2'; ctx.fillText('START', start.x, start.y + 25);
+      ctx.fillStyle = '#ffc857'; ctx.fillText('NEXUS', goal.x, goal.y + 29);
+      ctx.restore();
+    }
+
+    function drawRangePreview() {
+      if (editorOpen) return;
+      let x = null, y = null, range = 0, color = '#63e6e2';
+      if (selectedTower && towers.includes(selectedTower)) {
+        x = selectedTower.x; y = selectedTower.y; range = statsFor(selectedTower).range; color = TOWER_TYPES[selectedTower.type].color;
+      } else if (selectedBuild && hoverCell) {
+        const index = PAD_CANDIDATES.findIndex(p => p.x === hoverCell.x && p.y === hoverCell.y);
+        if (index >= 0 && padEnabled[index] && !getTowerAtPad(index)) {
+          x = hoverCell.x * CELL + CELL / 2; y = hoverCell.y * CELL + CELL / 2;
+          range = TOWER_TYPES[selectedBuild].range; color = TOWER_TYPES[selectedBuild].color;
+        }
+      }
+      if (x === null) return;
+      ctx.save();
+      ctx.fillStyle = color + '12';
+      ctx.strokeStyle = color + '88';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath(); ctx.arc(x, y, range, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawPads() {
+      PAD_CANDIDATES.forEach((p, index) => {
+        const onPath = pathHasCell(pathCells, p.x, p.y);
+        const x = p.x * CELL + CELL / 2;
+        const y = p.y * CELL + CELL / 2;
+        if (onPath) {
+          if (editorOpen) {
+            ctx.strokeStyle = 'rgba(255, 114, 133, .55)'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(x - 7, y - 7); ctx.lineTo(x + 7, y + 7); ctx.moveTo(x + 7, y - 7); ctx.lineTo(x - 7, y + 7); ctx.stroke();
+          }
+          return;
+        }
+        if (!padEnabled[index] && !editorOpen) return;
+        const occupied = !!getTowerAtPad(index);
+        ctx.save();
+        ctx.fillStyle = editorOpen ? (padEnabled[index] ? 'rgba(99, 230, 226, .1)' : 'rgba(145, 167, 178, .06)') : 'rgba(99, 230, 226, .055)';
+        ctx.strokeStyle = editorOpen ? (padEnabled[index] ? '#63e6e2' : '#58707a') : '#416a70';
+        ctx.lineWidth = editorOpen ? 2 : 1.5;
+        ctx.setLineDash(padEnabled[index] ? [] : [4, 4]);
+        roundedRect(x - 14, y - 14, 28, 28, 6); ctx.fill(); ctx.stroke();
+        ctx.setLineDash([]);
+        if (!occupied) {
+          ctx.strokeStyle = padEnabled[index] ? '#63e6e2' : '#58707a';
+          ctx.beginPath(); ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y); ctx.moveTo(x, y - 5); ctx.lineTo(x, y + 5); ctx.stroke();
+        }
+        ctx.restore();
+      });
+    }
+
+    function drawTower(tower) {
+      const def = TOWER_TYPES[tower.type];
+      const selected = selectedTower && selectedTower.id === tower.id;
+      ctx.save();
+      ctx.translate(tower.x, tower.y);
+      if (selected) {
+        ctx.strokeStyle = def.color; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, 20 + Math.sin(gameTime * 4) * 2, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.fillStyle = '#0a151c'; ctx.strokeStyle = def.color; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.rotate(tower.angle);
+      ctx.fillStyle = def.color;
+      if (tower.type === 'gun') {
+        ctx.fillRect(-3, -4, 23, 8);
+        ctx.fillStyle = '#fff1bd'; ctx.fillRect(15, -2, 5, 4);
+      } else if (tower.type === 'frost') {
+        ctx.rotate(-tower.angle);
+        ctx.strokeStyle = def.color; ctx.lineWidth = 2;
+        for (let i = 0; i < 3; i++) {
+          ctx.rotate(Math.PI / 3); ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(10, 0); ctx.stroke();
+        }
+        ctx.fillStyle = '#e7ffff'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
+      } else if (tower.type === 'shock') {
+        ctx.rotate(-tower.angle);
+        ctx.beginPath(); ctx.moveTo(2, -12); ctx.lineTo(-6, 1); ctx.lineTo(1, 1); ctx.lineTo(-3, 12); ctx.lineTo(9, -3); ctx.lineTo(2, -3); ctx.closePath(); ctx.fill();
+      } else {
+        ctx.fillRect(-9, -5, 24, 10);
+        ctx.beginPath(); ctx.moveTo(15, -5); ctx.lineTo(23, 0); ctx.lineTo(15, 5); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#d7e7ff'; ctx.fillRect(-13, -7, 5, 14);
+      }
+      ctx.restore();
+      for (let i = 0; i < tower.level; i++) {
+        ctx.fillStyle = def.color;
+        ctx.beginPath(); ctx.arc(tower.x - 8 + i * 8, tower.y + 21, 2.5, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    function drawEnemy(enemy) {
+      const r = enemy.radius;
+      ctx.save();
+      ctx.translate(enemy.x, enemy.y);
+      if (enemy.slowUntil > gameTime) {
+        ctx.strokeStyle = 'rgba(99, 230, 226, .8)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, r + 5, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (enemy.armor) { ctx.strokeStyle = 'rgba(190, 205, 211, .65)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, r + 3, 0, Math.PI * 2); ctx.stroke(); }
+      if (enemy.resistance) { ctx.strokeStyle = 'rgba(196, 155, 255, .8)'; ctx.lineWidth = 2; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(0, 0, r + 6, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+      ctx.rotate(enemy.angle);
+      ctx.fillStyle = enemy.color;
+      ctx.strokeStyle = '#0a141b'; ctx.lineWidth = 2;
+      if (enemy.type === 'runner') {
+        ctx.beginPath(); ctx.moveTo(r + 4, 0); ctx.lineTo(-r, -r * .75); ctx.lineTo(-r, r * .75); ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else if (enemy.type === 'tank') {
+        roundedRect(-r, -r, r * 2, r * 2, 3); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#d5dee1'; ctx.fillRect(-r + 3, -r + 3, 5, r * 2 - 6);
+      } else if (enemy.flying) {
+        ctx.beginPath(); ctx.moveTo(r + 5, 0); ctx.lineTo(0, -r * .55); ctx.lineTo(-r - 8, -r); ctx.lineTo(-r, 0); ctx.lineTo(-r - 8, r); ctx.lineTo(0, r * .55); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#d7e7ff'; ctx.beginPath(); ctx.arc(3, 0, 4, 0, Math.PI * 2); ctx.fill();
+      } else if (enemy.type === 'resistant') {
+        ctx.beginPath(); ctx.moveTo(r + 4, 0); ctx.lineTo(0, -r); ctx.lineTo(-r - 4, 0); ctx.lineTo(0, r); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#241c35'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; const x = Math.cos(a) * r; const y = Math.sin(a) * r; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff0f2'; ctx.beginPath(); ctx.arc(4, 0, 5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+      const barWidth = enemy.boss ? 44 : 28;
+      const barY = enemy.y - r - 12;
+      ctx.fillStyle = 'rgba(4, 10, 14, .8)'; ctx.fillRect(enemy.x - barWidth / 2, barY, barWidth, 4);
+      ctx.fillStyle = enemy.hp / enemy.maxHp > .35 ? '#72e6a5' : '#ff7285';
+      ctx.fillRect(enemy.x - barWidth / 2, barY, barWidth * clamp(enemy.hp / enemy.maxHp, 0, 1), 4);
+    }
+
+    function drawProjectiles() {
+      projectiles.forEach(p => {
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.angle);
+        ctx.strokeStyle = p.color; ctx.fillStyle = p.color; ctx.lineWidth = 2;
+        if (p.type === 'rocket') {
+          ctx.globalAlpha = .35; ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(-25, 0); ctx.stroke(); ctx.globalAlpha = 1;
+          ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -4); ctx.lineTo(-5, 4); ctx.closePath(); ctx.fill();
+        } else {
+          ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(5, 0); ctx.stroke();
+          ctx.beginPath(); ctx.arc(5, 0, 3, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      });
+    }
+
+    function drawEffects() {
+      effects.forEach(effect => {
+        const alpha = clamp(effect.life / effect.maxLife, 0, 1);
+        ctx.save(); ctx.globalAlpha = alpha;
+        if (effect.type === 'lightning') {
+          ctx.strokeStyle = effect.color; ctx.lineWidth = 3; ctx.shadowColor = effect.color; ctx.shadowBlur = 10;
+          ctx.beginPath(); effect.points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.stroke();
+        } else if (effect.type === 'frost') {
+          ctx.strokeStyle = effect.color; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(effect.x, effect.y, effect.radius * (1.15 - alpha * .15), 0, Math.PI * 2); ctx.stroke();
+          ctx.globalAlpha = alpha * .15; ctx.fillStyle = effect.color; ctx.fill();
+        } else if (effect.type === 'explosion') {
+          ctx.strokeStyle = effect.color; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(effect.x, effect.y, effect.radius * (1.2 - alpha * .2), 0, Math.PI * 2); ctx.stroke();
+        } else if (effect.type === 'hit') {
+          ctx.fillStyle = effect.color; ctx.beginPath(); ctx.arc(effect.x, effect.y, 5 * alpha + 2, 0, Math.PI * 2); ctx.fill();
+        } else if (effect.type === 'text') {
+          ctx.fillStyle = effect.color; ctx.font = '700 12px system-ui'; ctx.textAlign = 'center';
+          ctx.fillText(effect.text, effect.x, effect.y - (1 - alpha) * 22);
+        }
+        ctx.restore();
+      });
+    }
+
+    function drawEditor() {
+      if (!editorOpen) return;
+      ctx.save();
+      waypoints.forEach((p, index) => {
+        const x = p.x * CELL + CELL / 2;
+        const y = p.y * CELL + CELL / 2;
+        const inner = index > 0 && index < waypoints.length - 1;
+        if (!inner) return;
+        const selected = editorSelectedWaypoint === index;
+        ctx.fillStyle = selected ? '#ffc857' : 'rgba(255, 200, 87, .18)';
+        ctx.strokeStyle = '#ffc857'; ctx.lineWidth = selected ? 3 : 2;
+        ctx.beginPath(); ctx.arc(x, y, selected ? 14 : 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = selected ? '#17202a' : '#ffc857'; ctx.font = '800 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(index), x, y + 1);
+      });
+      if (hoverCell) {
+        ctx.strokeStyle = editorMode === 'waypoint' ? '#ffc857' : '#63e6e2'; ctx.lineWidth = 2;
+        ctx.strokeRect(hoverCell.x * CELL + 3, hoverCell.y * CELL + 3, CELL - 6, CELL - 6);
+      }
+      ctx.restore();
+    }
+
+    function draw() {
+      drawBackground();
+      drawPath();
+      drawRangePreview();
+      drawPads();
+      towers.forEach(drawTower);
+      enemies.forEach(drawEnemy);
+      drawProjectiles();
+      drawEffects();
+      drawEditor();
+      if (paused && gameState === 'wave') {
+        ctx.fillStyle = 'rgba(5, 13, 19, .48)'; ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        ctx.fillStyle = '#e7f0f2'; ctx.font = '800 28px system-ui'; ctx.textAlign = 'center'; ctx.fillText('PAUSED', WIDTH / 2, HEIGHT / 2);
+      }
+    }
+
+    function eventCell(event) {
+      const rect = canvas.getBoundingClientRect();
+      const x = (event.clientX - rect.left) * (WIDTH / rect.width);
+      const y = (event.clientY - rect.top) * (HEIGHT / rect.height);
+      if (x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT) return null;
+      return { x: Math.floor(x / CELL), y: Math.floor(y / CELL) };
+    }
+
+    function handleEditorClick(cell) {
+      if (editorMode === 'pad') {
+        const index = PAD_CANDIDATES.findIndex(p => p.x === cell.x && p.y === cell.y);
+        if (index >= 0) togglePad(index);
+        else toast('Click one of the highlighted tower pad candidates.');
+        return;
+      }
+      const clickedWaypoint = waypoints.findIndex((p, i) => i > 0 && i < waypoints.length - 1 && p.x === cell.x && p.y === cell.y);
+      if (editorSelectedWaypoint === null) {
+        if (clickedWaypoint > 0) {
+          editorSelectedWaypoint = clickedWaypoint;
+          toast(`Waypoint ${clickedWaypoint} selected. Choose the new target cell.`);
+          updateUI();
+        } else toast('Select a numbered inner waypoint. Start and goal are fixed.');
+        return;
+      }
+      if (clickedWaypoint > 0 && clickedWaypoint !== editorSelectedWaypoint) {
+        editorSelectedWaypoint = clickedWaypoint;
+        toast(`Waypoint ${clickedWaypoint} selected.`);
+        updateUI();
+      } else tryMoveWaypoint(editorSelectedWaypoint, cell);
+    }
+
+    function toggleEditor() {
+      if (gameState !== 'build') { toast('The Map Editor is only available between waves.'); return; }
+      editorOpen = !editorOpen;
+      selectedBuild = null;
+      selectedTower = null;
+      editorSelectedWaypoint = null;
+      toast(editorOpen ? 'Map Editor opened: adjust waypoints or tower pads.' : 'Map Editor closed.');
+      updateUI();
+    }
+
+    function togglePause() {
+      if (gameState !== 'wave') return;
+      paused = !paused;
+      updateUI();
+    }
+
+    function resetGame() {
+      cash = START_CASH;
+      lives = START_LIVES;
+      wave = 1;
+      gameState = 'build';
+      towers = [];
+      enemies = [];
+      projectiles = [];
+      effects = [];
+      waveQueue = [];
+      selectedBuild = null;
+      selectedTower = null;
+      hoverCell = null;
+      editorOpen = false;
+      editorMode = 'waypoint';
+      editorSelectedWaypoint = null;
+      speed = 1;
+      paused = false;
+      gameTime = 0;
+      spawnTimer = 0;
+      nextEnemyId = 1;
+      nextTowerId = 1;
+      lastReport = null;
+      waveStats = freshWaveStats();
+      prepSpent = 0;
+      waypoints = cloneWaypoints(DEFAULT_WAYPOINTS);
+      padEnabled = DEFAULT_PAD_ENABLED.slice();
+      rebuildPath();
+      toast('New round started.');
+      updateUI();
+    }
+
+    $('startWaveBtn').addEventListener('click', startWave);
+    $('speedBtn').addEventListener('click', () => { speed = speed === 1 ? 2 : 1; updateHUD(); });
+    $('pauseBtn').addEventListener('click', togglePause);
+    $('editorToggleBtn').addEventListener('click', toggleEditor);
+    $('upgradeBtn').addEventListener('click', upgradeSelected);
+    $('sellBtn').addEventListener('click', sellSelected);
+    $('restartBtn').addEventListener('click', resetGame);
+    $('editorWaypointBtn').addEventListener('click', () => { editorMode = 'waypoint'; editorSelectedWaypoint = null; updateEditorUI(); });
+    $('editorPadBtn').addEventListener('click', () => { editorMode = 'pad'; editorSelectedWaypoint = null; updateEditorUI(); });
+    $('removeWaypointBtn').addEventListener('click', removeSelectedWaypoint);
+    $('resetPathBtn').addEventListener('click', resetPath);
+    $('closeEditorBtn').addEventListener('click', () => { editorOpen = false; editorSelectedWaypoint = null; updateUI(); });
+    $('shop').addEventListener('click', event => {
+      const button = event.target.closest('[data-build]');
+      if (button) selectBuild(button.dataset.build);
+    });
+    canvas.addEventListener('click', event => {
+      const cell = eventCell(event);
+      if (!cell) return;
+      if (editorOpen) { handleEditorClick(cell); return; }
+      if (gameState === 'victory' || gameState === 'defeat') return;
+      const tower = towers.find(t => PAD_CANDIDATES[t.padIndex].x === cell.x && PAD_CANDIDATES[t.padIndex].y === cell.y);
+      if (tower) { selectedTower = tower; selectedBuild = null; updateUI(); return; }
+      const padIndex = PAD_CANDIDATES.findIndex(p => p.x === cell.x && p.y === cell.y);
+      if (padIndex >= 0 && padEnabled[padIndex]) {
+        if (selectedBuild) placeTower(padIndex, selectedBuild);
+        else { selectedTower = null; toast('Select a tower in the shop first.'); updateUI(); }
+      } else { selectedTower = null; selectedBuild = null; updateUI(); }
+    });
+    canvas.addEventListener('mousemove', event => { hoverCell = eventCell(event); });
+    canvas.addEventListener('mouseleave', () => { hoverCell = null; });
+    window.addEventListener('keydown', event => {
+      if (event.target && /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
+      const types = Object.keys(TOWER_TYPES);
+      if (/^[1-4]$/.test(event.key)) selectBuild(types[Number(event.key) - 1]);
+      if (event.code === 'Space' && event.target.tagName !== 'BUTTON') {
+        event.preventDefault();
+        if (gameState === 'build' && !editorOpen) startWave(); else togglePause();
+      }
+      if (event.key === 'Escape') {
+        selectedBuild = null; selectedTower = null; editorSelectedWaypoint = null;
+        if (editorOpen) editorOpen = false;
+        updateUI();
+      }
+    });
+
+    let lastFrame = performance.now();
+    let hudClock = 0;
+    function frame(now) {
+      const realDt = Math.min(.05, Math.max(0, (now - lastFrame) / 1000));
+      lastFrame = now;
+      if (!paused && (gameState === 'wave' || gameState === 'build')) {
+        const dt = realDt * speed;
+        gameTime += dt;
+        if (gameState === 'wave') updateWave(dt);
+        updateEffects(dt);
+      }
+      draw();
+      hudClock += realDt;
+      if (hudClock > .15) { updateHUD(); hudClock = 0; }
+      requestAnimationFrame(frame);
+    }
+
+    renderShop();
+    rebuildPath();
+    updateUI();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+Create a complete Tower Defense game as a standalone HTML file with inline HTML, CSS, and JavaScript.
+
+The game must include:
+
+- Path-based enemy waves
+- At least 4 distinct tower types with clearly different roles
+- Enemies with distinct traits: fast, tanky, flying, or resistant
+- Upgrade system for towers
+- Economy system with income, spending, and wave scaling
+- Visible projectile or effect logic
+- Victory and defeat states
+
+Additional challenge:
+
+- A compact Map Editor mode allowing the user to customize the path or tower slots within bounds
+- A Balancing Meter that roughly evaluates after each wave whether the current strategy is efficient
+
+Requirements:
+
+- Everything in a single HTML file
+- No external assets
+- Clean UI with playfield, shop, wave controls, and status panel
+- Include a short developer note in the code explaining how balancing and enemy scaling were implemented

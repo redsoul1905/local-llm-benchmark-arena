@@ -1,0 +1,1052 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#172c38">
+  <title>Tidehaven — a living island diorama</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #f7f1e3;
+      --muted: #b8c9c8;
+      --aqua: #9ce6d8;
+      --aqua-strong: #66d4c5;
+      --panel: rgba(17, 35, 45, .76);
+      --line: rgba(221, 246, 238, .16);
+      --shadow: 0 18px 55px rgba(5, 18, 28, .22);
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body {
+      background: #d9eceb;
+      color: var(--ink);
+      font-family: "Avenir Next", "Segoe UI", Inter, system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font: inherit; }
+    button { -webkit-tap-highlight-color: transparent; }
+    #app, #scene { position: fixed; inset: 0; width: 100%; height: 100%; }
+    #scene { display: block; touch-action: none; outline: none; }
+    .vignette {
+      position: fixed; inset: 0; pointer-events: none;
+      background: radial-gradient(ellipse at 52% 43%, transparent 42%, rgba(20, 42, 52, .12) 100%);
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px) saturate(125%);
+      -webkit-backdrop-filter: blur(18px) saturate(125%);
+    }
+    .brand {
+      position: fixed; z-index: 3; top: 24px; left: 24px;
+      width: 270px; padding: 18px 20px 17px; pointer-events: none;
+    }
+    .eyebrow, .section-kicker {
+      color: var(--aqua); font-size: 9px; font-weight: 700;
+      letter-spacing: .18em; text-transform: uppercase;
+    }
+    .brand h1 {
+      margin: 5px 0 3px; font-family: Georgia, "Times New Roman", serif;
+      font-size: 32px; font-weight: 400; letter-spacing: -.045em; line-height: 1;
+    }
+    .brand p { margin: 0; color: #d2ded8; font-size: 12px; line-height: 1.45; }
+    .brand-line { display: flex; align-items: center; gap: 7px; margin-top: 13px; }
+    .brand-line i { width: 6px; height: 6px; border-radius: 50%; background: var(--aqua-strong); box-shadow: 0 0 12px var(--aqua-strong); }
+    .brand-line span { color: #a9c5c1; font-size: 10px; letter-spacing: .04em; }
+    #world-panel { position: fixed; z-index: 4; top: 166px; left: 24px; width: 278px; max-height: calc(100vh - 190px); overflow-y: auto; scrollbar-width: thin; }
+    #explore-panel { position: fixed; z-index: 4; top: 24px; right: 24px; width: 264px; max-height: calc(100vh - 48px); overflow-y: auto; scrollbar-width: thin; }
+    .panel-toggle {
+      display: none; width: 100%; padding: 14px 16px; border: 0; color: var(--ink);
+      background: transparent; text-align: left; font-size: 12px; font-weight: 650;
+      letter-spacing: .02em; cursor: pointer;
+    }
+    .panel-toggle .chevron { float: right; color: var(--aqua); transition: transform .2s; }
+    .collapsible.open .panel-toggle .chevron { transform: rotate(180deg); }
+    .panel-body { padding: 16px; }
+    .control-section + .control-section { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .section-title { margin: 0 0 11px; color: #e6eee7; font-size: 11px; font-weight: 650; letter-spacing: .03em; }
+    .label-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
+    .label-row label { color: #d5e1dc; font-size: 11px; }
+    .label-row output { color: var(--aqua); font-size: 10px; font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      display: block; width: 100%; height: 18px; margin: 0 0 10px; accent-color: var(--aqua-strong); cursor: pointer;
+    }
+    input[type="range"]:focus-visible, button:focus-visible, select:focus-visible { outline: 2px solid var(--aqua); outline-offset: 3px; }
+    .segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    button {
+      border: 1px solid rgba(218, 241, 233, .14); border-radius: 8px;
+      background: rgba(238, 250, 242, .055); color: #dce9e2;
+      padding: 8px 9px; font-size: 10px; font-weight: 600; cursor: pointer;
+      transition: background .18s, color .18s, border-color .18s, transform .18s;
+    }
+    button:hover { background: rgba(156, 230, 216, .14); border-color: rgba(156, 230, 216, .38); }
+    button:active { transform: translateY(1px); }
+    button.active { background: var(--aqua); border-color: var(--aqua); color: #173b42; }
+    .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .action-grid button { min-height: 34px; }
+    .action-grid .primary { color: #173b42; background: #b8e9d9; border-color: #b8e9d9; }
+    .action-grid .primary:hover { background: #d2f4e7; }
+    .action-grid button.active { background: #f1c98e; border-color: #f1c98e; color: #4b3528; }
+    .select-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .select-row label { color: #d5e1dc; font-size: 11px; }
+    select {
+      max-width: 112px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px;
+      background: #25434b; color: var(--ink); font-size: 10px; cursor: pointer;
+    }
+    .camera-list { display: grid; gap: 6px; }
+    .camera-list button { display: flex; align-items: center; justify-content: space-between; text-align: left; padding: 9px 10px; }
+    .camera-list button::after { content: "↗"; color: #8fbab4; font-size: 12px; }
+    .camera-list button.active::after { color: #173b42; }
+    .hint { position: fixed; z-index: 2; bottom: 22px; left: 50%; transform: translateX(-50%); padding: 8px 13px; color: #e3eee7; font-size: 10px; letter-spacing: .025em; white-space: nowrap; pointer-events: none; }
+    .audio-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .audio-row button { min-width: 82px; }
+    .audio-row .volume-label { color: #d5e1dc; font-size: 11px; }
+    #toast {
+      position: fixed; z-index: 8; left: 50%; bottom: 72px; transform: translate(-50%, 8px);
+      max-width: calc(100vw - 32px); padding: 9px 14px; border: 1px solid rgba(156,230,216,.28); border-radius: 999px;
+      background: rgba(17, 42, 49, .88); color: #e8f6ec; font-size: 11px; text-align: center;
+      opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; backdrop-filter: blur(12px);
+    }
+    #toast.show { opacity: 1; transform: translate(-50%, 0); }
+    #loading {
+      position: fixed; z-index: 20; inset: 0; display: grid; place-items: center;
+      background: radial-gradient(circle at 50% 35%, #e7f1e8, #c4e0df 70%, #a9cdd0);
+      color: #21434b; transition: opacity .55s ease;
+    }
+    #loading.hidden { opacity: 0; pointer-events: none; }
+    .loader-card { width: min(340px, calc(100vw - 40px)); padding: 26px; text-align: center; }
+    .loader-mark { width: 42px; height: 42px; margin: 0 auto 16px; border: 1px solid #4b9b98; border-radius: 50%; position: relative; animation: breathe 1.8s ease-in-out infinite; }
+    .loader-mark::after { content: ""; position: absolute; left: 8px; right: 8px; top: 19px; height: 5px; border-top: 2px solid #4b9b98; border-radius: 50%; }
+    .loader-card h2 { margin: 0 0 7px; font-family: Georgia, serif; font-size: 28px; font-weight: 400; }
+    .loader-card p { margin: 0; color: #4d7072; font-size: 12px; line-height: 1.5; }
+    @keyframes breathe { 50% { transform: scale(1.08); opacity: .55; } }
+    @media (max-width: 760px) {
+      .brand { top: 12px; left: 12px; width: auto; max-width: calc(100vw - 24px); padding: 12px 14px; border-radius: 13px; }
+      .brand h1 { font-size: 25px; }
+      .brand p { font-size: 11px; }
+      .brand-line { margin-top: 8px; }
+      .panel-toggle { display: flex; align-items: center; justify-content: space-between; }
+      .panel-toggle .chevron { float: none; }
+      .panel-body { display: none; padding: 12px; }
+      .collapsible.open .panel-body { display: block; }
+      #world-panel { top: auto; bottom: 12px; left: 12px; width: min(330px, calc(100vw - 24px)); max-height: 54vh; overflow: auto; }
+      #explore-panel { top: 100px; right: 12px; width: min(250px, calc(100vw - 24px)); max-height: 62vh; overflow: auto; }
+      .hint { display: none; }
+      #toast { top: 82px; bottom: auto; }
+      .control-section + .control-section { margin-top: 12px; padding-top: 11px; }
+    }
+    @media (max-width: 390px) {
+      .brand p { max-width: 250px; }
+      #world-panel { width: calc(100vw - 24px); }
+      #explore-panel { width: calc(100vw - 24px); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+    }
+  </style>
+  <script>window.__tidehavenErrors = []; window.addEventListener('error', e => window.__tidehavenErrors.push(e.message || String(e.error))); window.addEventListener('unhandledrejection', e => window.__tidehavenErrors.push(String(e.reason)));</script>
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+  </script>
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene" aria-label="Interactive 3D coastal island and underwater lagoon"></canvas>
+    <div class="vignette"></div>
+
+    <header class="brand panel">
+      <div class="eyebrow">A living miniature</div>
+      <h1>Tidehaven</h1>
+      <p>A little island. A whole underwater world.</p>
+      <div class="brand-line"><i></i><span>Made for slow exploring</span></div>
+    </header>
+
+    <section id="world-panel" class="panel collapsible" aria-label="World controls">
+      <button class="panel-toggle" aria-expanded="false"><span>World controls</span><span class="chevron">⌄</span></button>
+      <div class="panel-body">
+        <div class="control-section">
+          <h2 class="section-title">Shape the moment</h2>
+          <div class="label-row"><label for="tide">Tide</label><output id="tide-value">0.05 m</output></div>
+          <input id="tide" type="range" min="-0.35" max="0.65" step="0.01" value="0.05">
+          <div class="label-row"><label for="wind">Wind</label><output id="wind-value">Gentle</output></div>
+          <input id="wind" type="range" min="0" max="100" step="1" value="35">
+          <div class="label-row"><span class="section-kicker">Time of day</span></div>
+          <div class="segmented" id="time-buttons">
+            <button data-time="day" class="active" aria-pressed="true">Day</button>
+            <button data-time="sunset" aria-pressed="false">Sunset</button>
+            <button data-time="night" aria-pressed="false">Night</button>
+          </div>
+        </div>
+        <div class="control-section">
+          <h2 class="section-title">Little adventures</h2>
+          <div class="action-grid">
+            <button id="kayak-button" class="primary">Launch kayak</button>
+            <button id="ray-button">Ray leap</button>
+            <button id="pause-button" aria-pressed="false">Pause</button>
+            <button id="reset-button">Reset</button>
+          </div>
+        </div>
+        <div class="control-section select-row">
+          <label for="quality">Quality</label>
+          <select id="quality" aria-label="Rendering quality">
+            <option value="auto">Auto</option><option value="high">High</option><option value="low">Low</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <section id="explore-panel" class="panel collapsible" aria-label="Explore and sound controls">
+      <button class="panel-toggle" aria-expanded="false"><span>Explore &amp; sound</span><span class="chevron">⌄</span></button>
+      <div class="panel-body">
+        <div class="control-section">
+          <h2 class="section-title">Choose a view</h2>
+          <div class="camera-list" id="camera-buttons">
+            <button data-camera="overall" class="active" aria-pressed="true">Overall island</button>
+            <button data-camera="cozy" aria-pressed="false">Cabin &amp; pier</button>
+            <button data-camera="underwater" aria-pressed="false">Underwater</button>
+          </div>
+        </div>
+        <div class="control-section">
+          <h2 class="section-title">Soundscape</h2>
+          <div class="audio-row"><span class="volume-label">Procedural music</span><button id="music-button" class="active" aria-pressed="true">Music on</button></div>
+          <div class="label-row" style="margin-top:12px"><label for="volume">Volume</label><output id="volume-value">55%</output></div>
+          <input id="volume" type="range" min="0" max="100" step="1" value="55">
+        </div>
+      </div>
+    </section>
+
+    <div class="hint panel">Drag to orbit &nbsp;·&nbsp; Scroll to zoom &nbsp;·&nbsp; Find a quieter view</div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <div id="loading"><div class="loader-card"><div class="loader-mark"></div><h2>Tidehaven</h2><p id="loading-message">Gathering the tide, the trees, and a few curious rays…</p></div></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // -------------------------------------------------------------------------
+    // Tidehaven: a procedural, single-file miniature. No models or image assets.
+    // -------------------------------------------------------------------------
+    const $ = id => document.getElementById(id);
+    const clamp = THREE.MathUtils.clamp;
+    const lerp = THREE.MathUtils.lerp;
+    const ease = t => t * t * (3 - 2 * t);
+    const damp = (a, b, lambda, dt) => lerp(a, b, 1 - Math.exp(-lambda * dt));
+    const TANK = { minX: -9.5, maxX: 9.5, minZ: -7.5, maxZ: 7.5, bottom: -3.2 };
+    TANK.width = TANK.maxX - TANK.minX;
+    TANK.depth = TANK.maxZ - TANK.minZ;
+    const ISLAND_RADIUS = 5.4;
+    const INITIAL = { tide: 0.05, wind: 0.35, time: 'day', volume: 0.55 };
+    const state = {
+      tide: INITIAL.tide, tideTarget: INITIAL.tide, wind: INITIAL.wind, windTarget: INITIAL.wind,
+      time: INITIAL.time, paused: false, kayak: 'moored', camera: 'overall', quality: 'auto',
+      musicOn: true, volume: INITIAL.volume, worldTime: 0, frame: 0
+    };
+    let seed = 7319;
+    const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const randomRange = (a, b) => a + (b - a) * random();
+
+    const GEO = {
+      box: new THREE.BoxGeometry(1, 1, 1),
+      sphere: new THREE.SphereGeometry(1, 12, 8),
+      ico: new THREE.IcosahedronGeometry(1, 1),
+      cylinder: new THREE.CylinderGeometry(1, 1, 1, 8),
+      cone: new THREE.ConeGeometry(1, 1, 8),
+      rock: new THREE.DodecahedronGeometry(1, 0),
+      plane: new THREE.PlaneGeometry(1, 1),
+      ring: new THREE.RingGeometry(0.82, 1, 48),
+      bubble: new THREE.SphereGeometry(1, 6, 4),
+      fish: new THREE.SphereGeometry(1, 8, 6),
+      tail: new THREE.ConeGeometry(1, 1, 3)
+    };
+    const material = (color, options = {}) => new THREE.MeshStandardMaterial({ color, roughness: .78, ...options });
+    const MAT = {
+      wood: material('#8b5539'), woodLight: material('#bd8052'), darkWood: material('#4b3730'),
+      copper: material('#b96d48', { metalness: .58, roughness: .32 }),
+      copperDark: material('#80503c', { metalness: .5, roughness: .38 }),
+      sand: material('#d9bd82', { roughness: .95 }), sandDark: material('#b99c6c', { roughness: 1 }),
+      grass: material('#79a15f', { roughness: .95 }), rock: material('#829087', { roughness: .9 }),
+      rockDark: material('#647a78', { roughness: .95 }), leaf: material('#527e52'),
+      leafLight: material('#82a95e'), leafDark: material('#365f4c'),
+      coral: material('#d77c62'), cream: material('#f1d7a5'), teal: material('#4d9c98'),
+      black: material('#253b3d'), brass: material('#c39a5c', { metalness: .55, roughness: .35 }),
+      window: material('#ffd58c', { emissive: '#ff9b43', emissiveIntensity: .35, roughness: .3 }),
+      lantern: material('#ffd58c', { emissive: '#ff9b43', emissiveIntensity: .5, roughness: .25 })
+    };
+
+    function addMesh(parent, geometry, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
+      const m = new THREE.Mesh(geometry, mat);
+      m.position.set(x, y, z); m.scale.set(sx, sy, sz);
+      m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
+    }
+    function box(parent, mat, x, y, z, sx, sy, sz) { return addMesh(parent, GEO.box, mat, x, y, z, sx, sy, sz); }
+    function beam(parent, a, b, radius, mat) {
+      const direction = new THREE.Vector3().subVectors(b, a);
+      const m = addMesh(parent, GEO.cylinder, mat);
+      m.position.copy(a).add(b).multiplyScalar(.5);
+      m.scale.set(radius, direction.length(), radius);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+      return m;
+    }
+    function makeInstanced(geometry, mat, count, parent = scene) {
+      const mesh = new THREE.InstancedMesh(geometry, mat, count);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.castShadow = true; mesh.receiveShadow = true;
+      parent.add(mesh); return mesh;
+    }
+
+    let renderer, scene, camera, controls, sun, hemi, ambient, stars;
+    let waterSurface, waterSides = [], foam, foamPatches, caustics;
+    let cabin, cabinLight, kayak, pier, trees = [], clouds = [];
+    let rays = [], fishBodies, fishTails, fishData = [], bubbles, bubbleData = [];
+    let plantLeaves, plantStems, plantData = [], grass, shoreRocks, underwaterRocks;
+    let droplets, dropletData = [], ripples = [];
+    let islandMesh, foamGeometry, foamPositions;
+    const underwaterHidden = [];
+    let cameraTransition = null;
+    const dummy = new THREE.Object3D();
+    const tempColor = new THREE.Color();
+    const yAxis = new THREE.Vector3(0, 1, 0);
+    const xAxis = new THREE.Vector3(1, 0, 0);
+    const audio = { ctx: null, started: false, master: null, musicGain: null, ambienceGain: null, nextNote: 0, chord: 0, paused: false, noise: null };
+
+    // Island height is shared by the mesh, shoreline foam, and animal depth clamps.
+    function islandHeight(r, angle) {
+      let h;
+      if (r <= 3.4) h = 1.25 - .11 * r;
+      else if (r <= 4.6) h = .876 - (r - 3.4) * .58;
+      else h = .18 - (r - 4.6) * 4.225;
+      if (r > 0 && r < ISLAND_RADIUS) {
+        const x = Math.cos(angle) * r, z = Math.sin(angle) * r;
+        h += .035 * Math.sin(x * 2.1 + z * 1.7) + .022 * Math.cos(x * 3.7 - z * 2.4);
+      }
+      return Math.max(TANK.bottom, h);
+    }
+    function terrainHeightAt(x, z) {
+      const r = Math.hypot(x, z);
+      return r >= ISLAND_RADIUS ? TANK.bottom : islandHeight(r, Math.atan2(z, x));
+    }
+    function waveHeight(x, z, t, wind) {
+      const amp = .025 + wind * .12;
+      return amp * (.5 * Math.sin(x * 1.4 + t * 1.3) + .5 * Math.sin(z * 1.8 - t * 1.1) + .25 * Math.sin((x + z) * 2.4 + t * 1.8));
+    }
+    function lagoonY(x, z, desired) {
+      const ground = terrainHeightAt(x, z);
+      const upper = state.tide - .32;
+      const lower = Math.min(ground + .34, upper);
+      return clamp(desired, Math.max(TANK.bottom + .22, lower), upper);
+    }
+
+    function buildIsland() {
+      const rings = 28, segments = 128, positions = [], colors = [], indices = [];
+      const sand = new THREE.Color('#d9bd82'), grass = new THREE.Color('#79a15f'), deep = new THREE.Color('#a98d68');
+      const pushColor = (y, r) => {
+        if (y > .42 && r < 4.15) tempColor.copy(sand).lerp(grass, clamp((y - .35) / .75, 0, 1));
+        else tempColor.copy(sand).lerp(deep, clamp((-y + .1) / 2.8, 0, .65));
+        colors.push(tempColor.r, tempColor.g, tempColor.b);
+      };
+      positions.push(0, islandHeight(0, 0), 0); pushColor(islandHeight(0, 0), 0);
+      for (let i = 1; i <= rings; i++) {
+        const r = ISLAND_RADIUS * i / rings;
+        for (let j = 0; j < segments; j++) {
+          const a = j / segments * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r, y = islandHeight(r, a);
+          positions.push(x, y, z); pushColor(y, r);
+        }
+      }
+      for (let j = 0; j < segments; j++) indices.push(0, 1 + (j + 1) % segments, 1 + j);
+      for (let i = 1; i < rings; i++) {
+        const inner = 1 + (i - 1) * segments, outer = 1 + i * segments;
+        for (let j = 0; j < segments; j++) {
+          const n = (j + 1) % segments, a = inner + j, b = inner + n, c = outer + j, d = outer + n;
+          indices.push(a, d, c, a, b, d);
+        }
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geometry.setIndex(indices); geometry.computeVertexNormals();
+      islandMesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .94, side: THREE.DoubleSide }));
+      islandMesh.castShadow = true; islandMesh.receiveShadow = true; scene.add(islandMesh); underwaterHidden.push(islandMesh);
+    }
+
+    function buildTankAndWater() {
+      box(scene, MAT.darkWood, 0, TANK.bottom - .28, 0, TANK.width + .7, .48, TANK.depth + .7);
+      box(scene, MAT.brass, 0, TANK.bottom - .015, 0, TANK.width + .25, .07, TANK.depth + .25);
+      box(scene, MAT.sandDark, 0, TANK.bottom - .12, 0, TANK.width, .24, TANK.depth);
+      // Slim corner posts make the cutaway read as a dimensional aquarium, not a floating plane.
+      // Keep the visible front/right frame; the rear-left post is occluded and reads as a stray pole.
+      for (const x of [TANK.minX, TANK.maxX]) {
+        underwaterHidden.push(box(scene, MAT.brass, x, (TANK.bottom + .72) / 2, TANK.maxZ, .075, .72 - TANK.bottom, .075));
+      }
+      underwaterHidden.push(box(scene, MAT.brass, TANK.maxX, (TANK.bottom + .72) / 2, TANK.minZ, .075, .72 - TANK.bottom, .075));
+      underwaterHidden.push(box(scene, MAT.brass, 0, .72, TANK.maxZ, TANK.width, .055, .055));
+      underwaterHidden.push(box(scene, MAT.brass, TANK.maxX, .72, 0, .055, .055, TANK.depth));
+
+      const sideGeometry = new THREE.PlaneGeometry(1, 1);
+      const sideMatFront = new THREE.MeshBasicMaterial({ color: '#21b7b5', transparent: true, opacity: .24, depthWrite: false, side: THREE.FrontSide });
+      const sideMatBack = new THREE.MeshBasicMaterial({ color: '#21b7b5', transparent: true, opacity: .10, depthWrite: false, side: THREE.DoubleSide });
+      const definitions = [
+        { x: 0, z: TANK.maxZ, ry: 0, w: TANK.width, front: true },
+        { x: TANK.maxX, z: 0, ry: Math.PI / 2, w: TANK.depth, front: true },
+        { x: 0, z: TANK.minZ, ry: Math.PI, w: TANK.width, front: false },
+        { x: TANK.minX, z: 0, ry: -Math.PI / 2, w: TANK.depth, front: false }
+      ];
+      for (const d of definitions) {
+        const m = new THREE.Mesh(sideGeometry, d.front ? sideMatFront : sideMatBack);
+        m.position.set(d.x, (TANK.bottom + state.tide) / 2, d.z); m.rotation.y = d.ry;
+        m.scale.set(d.w, state.tide - TANK.bottom, 1); m.renderOrder = 3; scene.add(m); waterSides.push(m);
+      }
+
+      const surfaceMaterial = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        uniforms: {
+          time: { value: 0 }, wind: { value: state.wind }, opacity: { value: .16 },
+          deepColor: { value: new THREE.Color('#1599a6') }, shallowColor: { value: new THREE.Color('#71d9ca') },
+          sunColor: { value: new THREE.Color('#fff0c2') }
+        },
+        vertexShader: `
+          uniform float time; uniform float wind; varying float vWave; varying vec3 vWorld;
+          void main() {
+            vec4 world = modelMatrix * vec4(position, 1.0);
+            float amp = 0.025 + wind * 0.12;
+            float wave = amp * (0.5 * sin(world.x * 1.4 + time * 1.3) + 0.5 * sin(world.z * 1.8 - time * 1.1) + 0.25 * sin((world.x + world.z) * 2.4 + time * 1.8));
+            world.y += wave; vWave = wave; vWorld = world.xyz;
+            gl_Position = projectionMatrix * viewMatrix * world;
+          }`,
+        fragmentShader: `
+          uniform float time; uniform float opacity; uniform vec3 deepColor; uniform vec3 shallowColor; uniform vec3 sunColor;
+          varying float vWave; varying vec3 vWorld;
+          void main() {
+            float shimmer = pow(max(0.0, sin(vWorld.x * 2.2 + vWorld.z * 1.7 + time * 1.5)), 18.0);
+            vec3 color = mix(deepColor, shallowColor, 0.52 + vWave * 1.8 + shimmer * .16);
+            color += sunColor * shimmer * .22;
+            gl_FragColor = vec4(color, opacity + shimmer * .04);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`
+      });
+      waterSurface = new THREE.Mesh(new THREE.PlaneGeometry(TANK.width - .16, TANK.depth - .16, 72, 56), surfaceMaterial);
+      waterSurface.rotation.x = -Math.PI / 2; waterSurface.position.y = state.tide; waterSurface.renderOrder = 4; scene.add(waterSurface);
+
+      const causticMaterial = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: { time: { value: 0 } },
+        vertexShader: `varying vec3 vWorld; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vWorld=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+        fragmentShader: `
+          uniform float time; varying vec3 vWorld;
+          void main(){
+            vec2 p=vWorld.xz;
+            float a=sin(p.x*3.1+time*1.1)+sin(p.y*2.8-time*.8);
+            float b=sin(p.x*2.2-p.y*3.5+time*.65);
+            float c=pow(max(0.0,1.0-abs(a+b)*.34),7.0);
+            gl_FragColor=vec4(.48,1.0,.86,c*.12);
+          }`
+      });
+      caustics = new THREE.Mesh(new THREE.PlaneGeometry(TANK.width - .2, TANK.depth - .2), causticMaterial);
+      caustics.rotation.x = -Math.PI / 2; caustics.position.y = TANK.bottom + .025; caustics.renderOrder = 1; scene.add(caustics);
+
+      buildFoam();
+    }
+
+    function shorelineRadius(angle, tide) {
+      let low = 0, high = ISLAND_RADIUS;
+      for (let i = 0; i < 18; i++) {
+        const mid = (low + high) * .5;
+        if (islandHeight(mid, angle) > tide) low = mid; else high = mid;
+      }
+      return (low + high) * .5;
+    }
+    function buildFoam() {
+      const segments = 112;
+      foamPositions = new Float32Array((segments + 1) * 2 * 3);
+      const indices = [];
+      for (let i = 0; i < segments; i++) {
+        const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+        indices.push(a, c, b, b, c, d);
+      }
+      foamGeometry = new THREE.BufferGeometry();
+      foamGeometry.setAttribute('position', new THREE.BufferAttribute(foamPositions, 3)); foamGeometry.setIndex(indices);
+      foam = new THREE.Mesh(foamGeometry, new THREE.MeshBasicMaterial({ color: '#e4fff1', transparent: true, opacity: .58, depthWrite: false, side: THREE.DoubleSide }));
+      foam.renderOrder = 5; scene.add(foam);
+      foamPatches = makeInstanced(new THREE.CircleGeometry(1, 12), new THREE.MeshBasicMaterial({ color: '#effff4', transparent: true, opacity: .48, depthWrite: false, side: THREE.DoubleSide }), 34);
+      foamPatches.renderOrder = 5; underwaterHidden.push(foam, foamPatches);
+    }
+    function updateFoam() {
+      const segments = 112;
+      for (let i = 0; i <= segments; i++) {
+        const a = i / segments * Math.PI * 2, r = shorelineRadius(a, state.tide);
+        for (let side = 0; side < 2; side++) {
+          const rr = r + (side === 0 ? -.055 : .17), x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+          const index = (i * 2 + side) * 3;
+          foamPositions[index] = x; foamPositions[index + 1] = state.tide + waveHeight(x, z, state.worldTime, state.wind) + .045; foamPositions[index + 2] = z;
+        }
+      }
+      foamGeometry.attributes.position.needsUpdate = true;
+      for (let i = 0; i < 34; i++) {
+        const a = i / 34 * Math.PI * 2 + .04 * Math.sin(i * 4.2), r = shorelineRadius(a, state.tide) + .09 + .05 * Math.sin(i * 3.1);
+        const x = Math.cos(a) * r, z = Math.sin(a) * r;
+        dummy.position.set(x, state.tide + waveHeight(x, z, state.worldTime, state.wind) + .055, z);
+        dummy.rotation.set(-Math.PI / 2, 0, a); dummy.scale.set(.08 + .06 * (i % 3), .035 + .025 * (i % 2), 1); dummy.updateMatrix();
+        foamPatches.setMatrixAt(i, dummy.matrix);
+      }
+      foamPatches.instanceMatrix.needsUpdate = true;
+    }
+
+    function buildCabin() {
+      const x = -.8, z = -.7;
+      cabin = new THREE.Group(); cabin.position.set(x, terrainHeightAt(x, z), z); cabin.rotation.y = .08; scene.add(cabin); underwaterHidden.push(cabin);
+      box(cabin, MAT.darkWood, 0, .12, 0, 3.65, .18, 3.3);
+      const planks = makeInstanced(GEO.box, MAT.woodLight, 14, cabin);
+      for (let i = 0; i < 14; i++) {
+        dummy.position.set(0, .235, -1.48 + i * .225); dummy.rotation.set(0, 0, 0); dummy.scale.set(3.5, .055, .19); dummy.updateMatrix(); planks.setMatrixAt(i, dummy.matrix);
+      }
+      planks.instanceMatrix.needsUpdate = true;
+      // A-frame roof: two copper planes, standing seams, and a rounded ridge cap.
+      const roofLength = 2.25, roofAngle = Math.PI / 4;
+      const leftRoof = box(cabin, MAT.copper, -.775, 1.775, 0, roofLength, .12, 2.95); leftRoof.rotation.z = roofAngle;
+      const rightRoof = box(cabin, MAT.copper, .775, 1.775, 0, roofLength, .12, 2.95); rightRoof.rotation.z = -roofAngle;
+      for (const side of [-1, 1]) for (let i = 0; i < 5; i++) {
+        const seam = box(cabin, MAT.copperDark, side * .775, 1.845, -1.18 + i * .59, 2.25, .035, .035);
+        seam.rotation.z = -side * roofAngle;
+      }
+      const ridge = addMesh(cabin, GEO.cylinder, MAT.copperDark, 0, 2.58, 0, .09, 3.05, .09); ridge.rotation.x = Math.PI / 2;
+      const triangle = new THREE.Shape(); triangle.moveTo(-1.45, .25); triangle.lineTo(1.45, .25); triangle.lineTo(0, 2.4); triangle.closePath();
+      const facade = new THREE.Mesh(new THREE.ShapeGeometry(triangle), MAT.darkWood); facade.position.z = 1.37; facade.castShadow = true; cabin.add(facade);
+      const backFacade = facade.clone(); backFacade.position.z = -1.37; backFacade.rotation.y = Math.PI; cabin.add(backFacade);
+      beam(cabin, new THREE.Vector3(-1.5, .25, 1.43), new THREE.Vector3(0, 2.48, 1.43), .065, MAT.woodLight);
+      beam(cabin, new THREE.Vector3(1.5, .25, 1.43), new THREE.Vector3(0, 2.48, 1.43), .065, MAT.woodLight);
+      box(cabin, MAT.woodLight, 0, .62, 1.43, .58, .82, .07);
+      box(cabin, MAT.window, 0, 1.43, 1.44, 1.02, .7, .045);
+      box(cabin, MAT.darkWood, 0, 1.43, 1.47, .055, .74, .055);
+      box(cabin, MAT.darkWood, 0, 1.43, 1.47, 1.06, .055, .055);
+      box(cabin, MAT.brass, .18, .62, 1.48, .055, .055, .055);
+      for (const side of [-1, 1]) {
+        const sideWindow = box(cabin, MAT.window, side * 1.46, 1.12, 0, .045, .62, .78);
+        sideWindow.rotation.y = 0;
+      }
+      // Deck railings and steps keep the cabin feeling inhabited rather than sealed.
+      for (const side of [-1, 1]) {
+        beam(cabin, new THREE.Vector3(side * 1.68, .3, -1.45), new THREE.Vector3(side * 1.68, .95, -1.45), .045, MAT.woodLight);
+        beam(cabin, new THREE.Vector3(side * 1.68, .95, -1.45), new THREE.Vector3(side * 1.68, .95, .65), .045, MAT.woodLight);
+        beam(cabin, new THREE.Vector3(side * 1.68, .3, .65), new THREE.Vector3(side * 1.68, .95, .65), .045, MAT.woodLight);
+      }
+      box(cabin, MAT.woodLight, 0, .12, 1.88, 1.1, .12, .42);
+      box(cabin, MAT.woodLight, 0, -.02, 2.18, 1.1, .12, .38);
+      // Towels and crates are deliberately small, readable lived-in details.
+      box(cabin, MAT.coral, 1.15, .31, 1.52, .48, .035, .72).rotation.y = -.18;
+      box(cabin, MAT.cream, .62, .32, 1.58, .4, .035, .68).rotation.y = .12;
+      const crate = new THREE.Group(); crate.position.set(-1.55, .46, 1.25); cabin.add(crate);
+      box(crate, MAT.woodLight, 0, 0, 0, .58, .52, .58);
+      beam(crate, new THREE.Vector3(-.27, -.22, .3), new THREE.Vector3(.27, .22, .3), .025, MAT.darkWood);
+      beam(crate, new THREE.Vector3(-.27, .22, .3), new THREE.Vector3(.27, -.22, .3), .025, MAT.darkWood);
+      cabinLight = new THREE.PointLight('#ffb76b', .5, 6, 2); cabinLight.position.set(0, 1.25, .4); cabin.add(cabinLight);
+    }
+
+    function makeTree(x, z, scale = 1, conifer = false) {
+      const group = new THREE.Group(); group.position.set(x, terrainHeightAt(x, z), z); group.scale.setScalar(scale); scene.add(group); underwaterHidden.push(group);
+      addMesh(group, GEO.cylinder, MAT.wood, 0, .65, 0, .13, 1.3, .13);
+      if (conifer) {
+        addMesh(group, GEO.cone, MAT.leafDark, 0, 1.55, 0, .72, 1.5, .72);
+        addMesh(group, GEO.cone, MAT.leaf, 0, 2.15, 0, .53, 1.25, .53);
+      } else {
+        addMesh(group, GEO.ico, MAT.leafDark, 0, 1.55, 0, .72, .62, .72);
+        addMesh(group, GEO.ico, MAT.leaf, -.38, 1.35, .08, .55, .48, .55);
+        addMesh(group, GEO.ico, MAT.leafLight, .38, 1.42, -.08, .58, .5, .58);
+      }
+      group.userData.phase = random() * Math.PI * 2; trees.push(group); return group;
+    }
+    function buildLandscape() {
+      [[-3.2,-2.0,1.0,false],[-2.8,1.7,.85,false],[2.7,-2.5,1.05,true],[3.4,-.2,.78,false],[-1.7,-3.2,.9,true],[.8,2.9,.72,false],[-3.5,.4,.72,true],[1.8,-3.5,.82,false]].forEach(t => makeTree(...t));
+      // Instanced grass blades and shore rocks keep repeated detail inexpensive.
+      const blades = [];
+      for (let i = 0; i < 180; i++) {
+        const a = random() * Math.PI * 2, r = Math.sqrt(random()) * 3.85, x = Math.cos(a) * r, z = Math.sin(a) * r;
+        if (Math.hypot(x + .8, z + .7) < 2.0 || terrainHeightAt(x, z) < .58) continue;
+        blades.push({ x, z, y: terrainHeightAt(x, z), s: randomRange(.65, 1.35), a: random() * Math.PI });
+      }
+      grass = makeInstanced(new THREE.ConeGeometry(.045, .34, 3), MAT.leafLight, blades.length);
+      blades.forEach((b, i) => { dummy.position.set(b.x, b.y + .16 * b.s, b.z); dummy.rotation.set(0, b.a, .12); dummy.scale.set(b.s, b.s, b.s); dummy.updateMatrix(); grass.setMatrixAt(i, dummy.matrix); grass.setColorAt(i, new THREE.Color(i % 3 ? '#83ad63' : '#5f8e58')); });
+      grass.instanceMatrix.needsUpdate = true; if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
+      shoreRocks = makeInstanced(GEO.rock, MAT.rock, 24);
+      for (let i = 0; i < 24; i++) {
+        const a = random() * Math.PI * 2, r = randomRange(3.5, 4.85), x = Math.cos(a) * r, z = Math.sin(a) * r, s = randomRange(.16, .42);
+        dummy.position.set(x, terrainHeightAt(x, z) + s * .35, z); dummy.rotation.set(random() * 2, random() * 2, random() * 2); dummy.scale.set(s * 1.25, s * .7, s); dummy.updateMatrix(); shoreRocks.setMatrixAt(i, dummy.matrix);
+      }
+      shoreRocks.instanceMatrix.needsUpdate = true; underwaterHidden.push(grass, shoreRocks);
+      underwaterRocks = makeInstanced(GEO.rock, MAT.rockDark, 34);
+      let placed = 0;
+      while (placed < 34) {
+        const x = randomRange(TANK.minX + .5, TANK.maxX - .5), z = randomRange(TANK.minZ + .5, TANK.maxZ - .5);
+        if (Math.hypot(x, z) < ISLAND_RADIUS + .25) continue;
+        const s = randomRange(.14, .48); dummy.position.set(x, TANK.bottom + s * .35, z); dummy.rotation.set(random() * 2, random() * 2, random() * 2); dummy.scale.set(s * 1.3, s * .65, s); dummy.updateMatrix(); underwaterRocks.setMatrixAt(placed++, dummy.matrix);
+      }
+      underwaterRocks.instanceMatrix.needsUpdate = true;
+    }
+
+    function makePot(x, z, scale = 1) {
+      const group = new THREE.Group(); group.position.set(x, terrainHeightAt(x, z), z); group.scale.setScalar(scale); scene.add(group); underwaterHidden.push(group);
+      addMesh(group, GEO.cylinder, MAT.coral, 0, .18, 0, .23, .36, .23);
+      for (let i = 0; i < 5; i++) {
+        const a = i / 5 * Math.PI * 2, leaf = addMesh(group, GEO.cone, i % 2 ? MAT.leaf : MAT.leafLight, Math.cos(a) * .12, .52 + (i % 2) * .1, Math.sin(a) * .12, .13, .55, .13);
+        leaf.rotation.z = Math.cos(a) * .45; leaf.rotation.x = Math.sin(a) * .45;
+      }
+    }
+    function buildCabinDetails() {
+      makePot(-2.25, .9, .9); makePot(1.0, 1.45, .8); makePot(-1.8, -2.0, .75); makePot(2.0, -1.5, .85);
+      const bench = new THREE.Group(); bench.position.set(1.9, terrainHeightAt(1.9, 1.6), 1.6); bench.rotation.y = -.45; scene.add(bench); underwaterHidden.push(bench);
+      box(bench, MAT.woodLight, 0, .43, 0, 1.25, .12, .38); box(bench, MAT.wood, 0, .72, -.17, 1.25, .42, .1);
+      for (const x of [-.48, .48]) { box(bench, MAT.darkWood, x, .22, 0, .1, .44, .1); beam(bench, new THREE.Vector3(x,.35,-.15), new THREE.Vector3(x,.88,-.15), .04, MAT.darkWood); }
+      box(bench, MAT.teal, .28, .52, .02, .38, .035, .32).rotation.y = .2;
+    }
+
+    function buildPier() {
+      pier = new THREE.Group(); scene.add(pier); underwaterHidden.push(pier);
+      const startZ = 3.5, endZ = 7.0, count = 15, x = 2.4, deckY = .55;
+      const planks = makeInstanced(GEO.box, MAT.woodLight, count, pier);
+      for (let i = 0; i < count; i++) { dummy.position.set(x, deckY, startZ + i * (endZ - startZ) / (count - 1)); dummy.rotation.set(0, 0, 0); dummy.scale.set(1.15, .1, .22); dummy.updateMatrix(); planks.setMatrixAt(i, dummy.matrix); }
+      planks.instanceMatrix.needsUpdate = true;
+      for (const z of [3.65, 5.2, 6.9]) for (const px of [x - .48, x + .48]) {
+        const h = deckY - TANK.bottom; box(pier, MAT.darkWood, px, TANK.bottom + h / 2, z, .13, h, .13);
+      }
+      beam(pier, new THREE.Vector3(x - .48, deckY - .12, 3.65), new THREE.Vector3(x + .48, deckY - .12, 5.2), .045, MAT.wood);
+      beam(pier, new THREE.Vector3(x + .48, deckY - .12, 5.2), new THREE.Vector3(x - .48, deckY - .12, 6.9), .045, MAT.wood);
+      // Ladder rungs descend through the transparent front face.
+      for (const lx of [x - .32, x + .32]) beam(pier, new THREE.Vector3(lx, .62, 7.12), new THREE.Vector3(lx, -1.55, 7.12), .035, MAT.brass);
+      for (let i = 0; i < 6; i++) beam(pier, new THREE.Vector3(x - .32, .42 - i * .34, 7.12), new THREE.Vector3(x + .32, .42 - i * .34, 7.12), .028, MAT.brass);
+      makeLantern(x - .62, deckY, 4.0); makeLantern(x + .62, deckY, 6.75);
+    }
+    const lanternLights = [];
+    function makeLantern(x, baseY, z) {
+      const group = new THREE.Group(); group.position.set(x, baseY, z); scene.add(group); underwaterHidden.push(group);
+      addMesh(group, GEO.cylinder, MAT.darkWood, 0, .48, 0, .045, .96, .045);
+      addMesh(group, GEO.sphere, MAT.lantern, 0, 1.02, 0, .13, .16, .13);
+      addMesh(group, GEO.cone, MAT.copperDark, 0, 1.22, 0, .19, .16, .19);
+      const light = new THREE.PointLight('#ffb05e', .2, 4.5, 2); light.position.set(0, 1.03, 0); group.add(light); lanternLights.push(light);
+    }
+
+    function makeKayakHullGeometry() {
+      const positions = [], indices = [], rings = 18, sides = 12;
+      for (let i = 0; i <= rings; i++) {
+        const t = i / rings, z = (t - .5) * 3.0, width = Math.pow(Math.sin(Math.PI * t), .62) * .43 + .015, height = Math.pow(Math.sin(Math.PI * t), .7) * .18 + .025;
+        for (let j = 0; j < sides; j++) {
+          const a = j / sides * Math.PI * 2; positions.push(Math.cos(a) * width, Math.sin(a) * height, z);
+        }
+      }
+      for (let i = 0; i < rings; i++) for (let j = 0; j < sides; j++) {
+        const n = (j + 1) % sides, a = i * sides + j, b = i * sides + n, c = (i + 1) * sides + j, d = (i + 1) * sides + n;
+        indices.push(a, c, b, b, c, d);
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); g.setIndex(indices); g.computeVertexNormals(); return g;
+    }
+    function buildKayak() {
+      kayak = new THREE.Group(); scene.add(kayak); underwaterHidden.push(kayak);
+      addMesh(kayak, makeKayakHullGeometry(), MAT.coral);
+      const cockpit = addMesh(kayak, GEO.sphere, MAT.darkWood, 0, .13, 0, .25, .055, .55); cockpit.castShadow = false;
+      box(kayak, MAT.cream, 0, .2, 0, .32, .045, .42);
+      beam(kayak, new THREE.Vector3(-.65, .27, -.15), new THREE.Vector3(.65, .27, .15), .025, MAT.brass);
+      kayak.position.set(3.8, state.tide + .18, 6.1); kayak.rotation.y = -.35;
+    }
+    const kayakCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(3.8,0,6.1), new THREE.Vector3(6.4,0,5.4), new THREE.Vector3(7.7,0,2.5),
+      new THREE.Vector3(7.6,0,-2.0), new THREE.Vector3(5.4,0,-5.4), new THREE.Vector3(1.0,0,-6.4),
+      new THREE.Vector3(-4.8,0,-5.7), new THREE.Vector3(-7.5,0,-2.2), new THREE.Vector3(-7.6,0,2.4),
+      new THREE.Vector3(-5.0,0,5.5), new THREE.Vector3(-1.0,0,6.4), new THREE.Vector3(3.8,0,6.1)
+    ], true, 'catmullrom', .35);
+    let kayakProgress = 0, kayakReturnStart = new THREE.Vector3(), kayakReturnTime = 0;
+    function updateKayak(dt) {
+      if (state.kayak === 'trip') {
+        kayakProgress = (kayakProgress + dt * .027) % 1;
+        const p = kayakCurve.getPointAt(kayakProgress), tangent = kayakCurve.getTangentAt(kayakProgress);
+        kayak.position.set(p.x, state.tide + .18 + Math.sin(state.worldTime * 2.1) * .035, p.z);
+        kayak.rotation.y = Math.atan2(tangent.x, tangent.z); kayak.rotation.z = Math.sin(state.worldTime * 1.7) * .025;
+      } else if (state.kayak === 'return') {
+        kayakReturnTime += dt; const t = clamp(kayakReturnTime / 3.2, 0, 1), e = ease(t);
+        kayak.position.lerpVectors(kayakReturnStart, new THREE.Vector3(3.8, state.tide + .18, 6.1), e);
+        kayak.position.y += Math.sin(t * Math.PI) * .35;
+        kayak.rotation.y = lerp(kayak.rotation.y, -.35, .04);
+        if (t >= 1) { state.kayak = 'moored'; updateKayakButton(); }
+      } else {
+        kayak.position.set(3.8, state.tide + .18 + Math.sin(state.worldTime * 2.1) * .025, 6.1); kayak.rotation.z = Math.sin(state.worldTime * 1.7) * .018;
+      }
+    }
+    function toggleKayak() {
+      if (state.kayak === 'moored') { state.kayak = 'trip'; kayakProgress = 0; toast('Kayak launched · follow the lagoon'); }
+      else if (state.kayak === 'trip') { state.kayak = 'return'; kayakReturnStart.copy(kayak.position); kayakReturnTime = 0; toast('Kayak returning to the pier'); }
+      else { state.kayak = 'trip'; toast('Kayak back on the lagoon'); }
+      updateKayakButton();
+    }
+    function updateKayakButton() {
+      const b = $('kayak-button'); b.textContent = state.kayak === 'moored' ? 'Launch kayak' : state.kayak === 'trip' ? 'Return to pier' : 'Resume trip'; b.classList.toggle('active', state.kayak !== 'moored');
+    }
+
+    function makeRay(index) {
+      const group = new THREE.Group(); scene.add(group);
+      const rayMat = material(index === 0 ? '#b68b72' : index === 1 ? '#718f9b' : '#9b7f9e', { roughness: .72, side: THREE.DoubleSide });
+      const body = addMesh(group, GEO.sphere, rayMat, 0, 0, 0, .72, .12, .92); body.castShadow = false;
+      const wingGeometry = new THREE.BufferGeometry();
+      wingGeometry.setAttribute('position', new THREE.Float32BufferAttribute([0,0,.52, 1.35,0,.18, 1.12,0,-.55, 0,0,-.48], 3));
+      wingGeometry.setIndex([0,1,2,0,2,3]); wingGeometry.computeVertexNormals();
+      const left = new THREE.Group(), right = new THREE.Group(); group.add(left, right);
+      const lw = new THREE.Mesh(wingGeometry, rayMat), rw = new THREE.Mesh(wingGeometry, rayMat); rw.scale.x = -1; left.add(lw); right.add(rw); lw.castShadow = rw.castShadow = false;
+      const tailGeometry = new THREE.BufferGeometry();
+      const tailPositions = new Float32Array(14 * 2 * 3), tailIndices = [];
+      for (let i = 0; i < 13; i++) tailIndices.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+      tailGeometry.setAttribute('position', new THREE.BufferAttribute(tailPositions, 3)); tailGeometry.setIndex(tailIndices);
+      const tail = new THREE.Mesh(tailGeometry, rayMat); tail.frustumCulled = false; group.add(tail);
+      const ray = { group, left, right, tail, tailPositions, index, phase: index * 2.1, rx: 7.55 - index * .15, rz: 6.55 - index * .1, speed: .105 + index * .018, direction: index % 2 ? -1 : 1, desiredY: -1.05 - index * .35, scale: .56 + index * .06 };
+      rays.push(ray); return ray;
+    }
+    const leap = { active: false, time: 0, duration: 3.4, start: new THREE.Vector3(), end: new THREE.Vector3(), startYaw: 0 };
+    function buildRays() { for (let i = 0; i < 3; i++) makeRay(i); }
+    function updateRayTail(ray) {
+      const p = ray.tailPositions;
+      for (let i = 0; i < 14; i++) {
+        const t = i / 13, z = -.65 - t * 1.65, width = .075 * (1 - t) + .008, wave = Math.sin(state.worldTime * 3.2 - t * 4.5 + ray.phase) * .13 * t;
+        p[i * 6] = -width; p[i * 6 + 1] = wave; p[i * 6 + 2] = z;
+        p[i * 6 + 3] = width; p[i * 6 + 4] = wave; p[i * 6 + 5] = z;
+      }
+      ray.tail.geometry.attributes.position.needsUpdate = true;
+    }
+    function updateRays(dt) {
+      rays.forEach((ray, index) => {
+        if (index === 0 && leap.active) {
+          leap.time += dt; const t = clamp(leap.time / leap.duration, 0, 1), e = ease(t);
+          const x = lerp(leap.start.x, leap.end.x, e), z = lerp(leap.start.z, leap.end.z, e);
+          const arc = Math.sin(t * Math.PI), y = lerp(leap.start.y, leap.end.y, e) + arc * 3.0;
+          ray.group.position.set(x, y, z); ray.group.rotation.y = leap.startYaw + Math.PI * e; ray.group.rotation.z = Math.sin(t * Math.PI * 2) * .28;
+          ray.left.rotation.z = .35 + arc * .55; ray.right.rotation.z = -.35 - arc * .55;
+          if (t >= 1) { leap.active = false; ray.group.rotation.z = 0; const endAngle = Math.atan2(leap.end.z / ray.rz, leap.end.x / ray.rx); ray.phase = endAngle - state.worldTime * ray.speed * ray.direction; spawnRipple(leap.end.x, leap.end.z, 1.25); playSplash(.7); }
+        } else {
+          const a = state.worldTime * ray.speed * ray.direction + ray.phase;
+          const x = Math.cos(a) * ray.rx, z = Math.sin(a) * ray.rz;
+          ray.group.position.set(x, lagoonY(x, z, ray.desiredY + Math.sin(state.worldTime * .7 + ray.phase) * .18), z);
+          const tangent = new THREE.Vector3(-Math.sin(a) * ray.rx * ray.direction, 0, Math.cos(a) * ray.rz * ray.direction);
+          ray.group.rotation.y = Math.atan2(tangent.x, tangent.z); ray.group.rotation.z = Math.sin(state.worldTime * .8 + ray.phase) * .06;
+          const flap = Math.sin(state.worldTime * 2.4 + ray.phase) * .18;
+          ray.left.rotation.z = .1 + flap; ray.right.rotation.z = -.1 - flap;
+        }
+        ray.group.scale.setScalar(ray.scale); updateRayTail(ray);
+      });
+    }
+    function triggerRayLeap() {
+      if (leap.active) { toast('This ray is already taking a leap'); return; }
+      const ray = rays[0]; leap.active = true; leap.time = 0; leap.start.copy(ray.group.position); leap.startYaw = ray.group.rotation.y;
+      let endX = -leap.start.x; if (Math.abs(endX) < 2.5) endX = leap.start.x > 0 ? -5.4 : 5.4;
+      leap.end.set(clamp(endX, -7.2, 7.2), state.tide - .22, clamp(leap.start.z, 4.4, 6.1));
+      spawnRipple(leap.start.x, leap.start.z, 1); spawnDroplets(leap.start.x, leap.start.z, 22); playSplash(1); toast('A ray takes the scenic route');
+    }
+
+    function buildFish() {
+      const count = 42;
+      fishBodies = makeInstanced(GEO.fish, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .55 }), count);
+      fishTails = makeInstanced(GEO.tail, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .65, side: THREE.DoubleSide }), count);
+      fishBodies.castShadow = fishTails.castShadow = false;
+      for (let i = 0; i < count; i++) {
+        const school = i < 24 ? 0 : 1, j = school === 0 ? i : i - 24;
+        fishData.push({ school, offset: randomRange(-.18, .18), side: randomRange(-.42, .42), lift: randomRange(-.28, .28), phase: random() * Math.PI * 2, size: randomRange(.72, 1.18), j });
+        fishBodies.setColorAt(i, new THREE.Color(school === 0 ? (i % 3 ? '#f2c36e' : '#e98662') : '#78c6c0'));
+        fishTails.setColorAt(i, new THREE.Color(school === 0 ? '#e99a62' : '#4b9da5'));
+      }
+      if (fishBodies.instanceColor) fishBodies.instanceColor.needsUpdate = true; if (fishTails.instanceColor) fishTails.instanceColor.needsUpdate = true;
+    }
+    function updateFish() {
+      const qYaw = new THREE.Quaternion(), qTail = new THREE.Quaternion(), qWag = new THREE.Quaternion();
+      fishData.forEach((f, i) => {
+        const school = f.school, center = state.worldTime * (school === 0 ? .16 : -.12) + (school === 0 ? 0 : 2.4);
+        const a = center + f.offset, rx = school === 0 ? 7.5 : 7.8, rz = school === 0 ? 6.25 : 6.55;
+        const x = Math.cos(a) * rx + Math.cos(a) * f.side, z = Math.sin(a) * rz + Math.sin(a) * f.side;
+        const y = lagoonY(x, z, (school === 0 ? -1.35 : -1.85) + f.lift + Math.sin(state.worldTime * 1.4 + f.phase) * .12);
+        const direction = school === 0 ? 1 : -1, yaw = Math.atan2(-Math.sin(a) * rx * direction, Math.cos(a) * rz * direction);
+        qYaw.setFromAxisAngle(yAxis, yaw);
+        dummy.position.set(x, y, z); dummy.quaternion.copy(qYaw); dummy.scale.set(.13 * f.size, .085 * f.size, .27 * f.size); dummy.updateMatrix(); fishBodies.setMatrixAt(i, dummy.matrix);
+        const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+        qTail.setFromAxisAngle(xAxis, -Math.PI / 2); qWag.setFromAxisAngle(yAxis, Math.sin(state.worldTime * 5 + f.phase) * .38);
+        dummy.position.copy(new THREE.Vector3(x, y, z).addScaledVector(forward, -.25 * f.size)); dummy.quaternion.copy(qYaw).multiply(qTail).multiply(qWag); dummy.scale.set(.11 * f.size, .24 * f.size, .11 * f.size); dummy.updateMatrix(); fishTails.setMatrixAt(i, dummy.matrix);
+      });
+      fishBodies.instanceMatrix.needsUpdate = true; fishTails.instanceMatrix.needsUpdate = true;
+    }
+
+    function buildAquaticPlants() {
+      let attempts = 0;
+      while (plantData.length < 20 && attempts++ < 500) {
+        const x = randomRange(TANK.minX + .55, TANK.maxX - .55), z = randomRange(TANK.minZ + .55, TANK.maxZ - .55);
+        if (Math.hypot(x, z) < ISLAND_RADIUS + .35) continue;
+        plantData.push({ x, z, h: randomRange(.65, 1.55), phase: random() * Math.PI * 2, hue: random() });
+      }
+      plantStems = makeInstanced(GEO.cylinder, MAT.leafDark, plantData.length);
+      plantLeaves = makeInstanced(new THREE.ConeGeometry(1, 1, 5), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .82, side: THREE.DoubleSide }), plantData.length * 6);
+      plantData.forEach((p, i) => {
+        dummy.position.set(p.x, TANK.bottom + p.h / 2, p.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(.025, p.h, .025); dummy.updateMatrix(); plantStems.setMatrixAt(i, dummy.matrix);
+        plantLeaves.setColorAt(i * 6, new THREE.Color(p.hue > .5 ? '#4e9b78' : '#77ad72'));
+      });
+      plantStems.instanceMatrix.needsUpdate = true; if (plantLeaves.instanceColor) plantLeaves.instanceColor.needsUpdate = true;
+    }
+    function updateAquaticPlants() {
+      plantData.forEach((p, i) => {
+        for (let j = 0; j < 6; j++) {
+          const a = j / 6 * Math.PI * 2 + p.phase, h = p.h * (.42 + j * .095), sway = Math.sin(state.worldTime * 1.5 + p.phase + j * .7) * state.wind * .28;
+          dummy.position.set(p.x + Math.cos(a) * .12, TANK.bottom + h, p.z + Math.sin(a) * .12);
+          dummy.rotation.set(sway * Math.sin(a), a, sway * Math.cos(a)); dummy.scale.set(.11, .5 + j * .035, .11); dummy.updateMatrix();
+          const index = i * 6 + j; plantLeaves.setMatrixAt(index, dummy.matrix);
+          if (j > 0) plantLeaves.setColorAt(index, new THREE.Color(p.hue > .5 ? (j % 2 ? '#4e9b78' : '#69ae82') : (j % 2 ? '#77ad72' : '#8cbd7c')));
+        }
+      });
+      plantLeaves.instanceMatrix.needsUpdate = true; if (plantLeaves.instanceColor) plantLeaves.instanceColor.needsUpdate = true;
+    }
+
+    function buildBubblesAndEffects() {
+      bubbles = makeInstanced(GEO.bubble, new THREE.MeshBasicMaterial({ color: '#c8fff1', transparent: true, opacity: .38, depthWrite: false }), 44);
+      bubbles.renderOrder = 2; bubbles.castShadow = false;
+      for (let i = 0; i < 44; i++) {
+        let x, z; do { x = randomRange(TANK.minX + .6, TANK.maxX - .6); z = randomRange(TANK.minZ + .6, TANK.maxZ - .6); } while (Math.hypot(x, z) < ISLAND_RADIUS + .3);
+        bubbleData.push({ x, z, y: randomRange(TANK.bottom + .2, state.tide - .2), speed: randomRange(.18, .42), phase: random() * 6.28, size: randomRange(.025, .065) });
+      }
+      droplets = makeInstanced(GEO.sphere, new THREE.MeshBasicMaterial({ color: '#d6fff4', transparent: true, opacity: .72, depthWrite: false }), 90);
+      droplets.renderOrder = 7; droplets.castShadow = false;
+      for (let i = 0; i < 90; i++) dropletData.push({ life: 0, maxLife: 1, position: new THREE.Vector3(), velocity: new THREE.Vector3() });
+      for (let i = 0; i < 8; i++) {
+        const m = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: '#e0fff2', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+        m.rotation.x = -Math.PI / 2; m.renderOrder = 6; scene.add(m); ripples.push({ mesh: m, life: 0, maxLife: 1.8 });
+      }
+    }
+    function spawnDroplets(x, z, amount = 16) {
+      let spawned = 0;
+      for (const p of dropletData) {
+        if (p.life > 0) continue;
+        p.life = p.maxLife = randomRange(.65, 1.25); p.position.set(x + randomRange(-.15, .15), state.tide + .08, z + randomRange(-.15, .15));
+        p.velocity.set(randomRange(-1.25, 1.25), randomRange(1.3, 2.7), randomRange(-1.25, 1.25)); if (++spawned >= amount) break;
+      }
+    }
+    function spawnRipple(x, z, strength = 1) {
+      const r = ripples.find(r => r.life <= 0) || ripples[0]; r.life = r.maxLife = 1.8 * strength; r.mesh.position.set(x, state.tide + .07, z); r.mesh.scale.setScalar(.2);
+    }
+    function updateEffects(dt) {
+      dropletData.forEach((p, i) => {
+        if (p.life > 0) { p.life -= dt; p.velocity.y -= 4.8 * dt; p.position.addScaledVector(p.velocity, dt); if (p.position.y < state.tide) p.life = 0; }
+        dummy.position.copy(p.position); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(p.life > 0 ? .045 : 0); dummy.updateMatrix(); droplets.setMatrixAt(i, dummy.matrix);
+      });
+      droplets.instanceMatrix.needsUpdate = true;
+      ripples.forEach(r => {
+        if (r.life > 0) r.life -= dt;
+        const t = 1 - Math.max(0, r.life) / r.maxLife; r.mesh.position.y = state.tide + .07; r.mesh.scale.setScalar(.2 + t * 2.4); r.mesh.material.opacity = Math.max(0, r.life / r.maxLife) * .5;
+      });
+      bubbleData.forEach((b, i) => {
+        b.y += b.speed * dt; b.x += Math.sin(state.worldTime * 1.2 + b.phase) * dt * .045;
+        if (b.y > state.tide - .08) { b.y = TANK.bottom + .2; b.x = randomRange(TANK.minX + .6, TANK.maxX - .6); b.z = randomRange(TANK.minZ + .6, TANK.maxZ - .6); }
+        dummy.position.set(b.x, b.y, b.z); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(b.size); dummy.updateMatrix(); bubbles.setMatrixAt(i, dummy.matrix);
+      });
+      bubbles.instanceMatrix.needsUpdate = true;
+    }
+
+    function buildAtmosphere() {
+      const starPositions = [];
+      for (let i = 0; i < 180; i++) { const a = random() * Math.PI * 2, r = randomRange(15, 28); starPositions.push(Math.cos(a) * r, randomRange(5, 15), Math.sin(a) * r); }
+      const starGeometry = new THREE.BufferGeometry(); starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+      stars = new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: '#d7e8ff', size: .065, transparent: true, opacity: 0, depthWrite: false })); scene.add(stars); underwaterHidden.push(stars);
+      const cloudMat = material('#fff1d8', { roughness: 1 });
+      [[-8,5.4,-5,1.1],[7.5,6.2,-6,.85],[-10,7.0,4,.7]].forEach((c, index) => {
+        const group = new THREE.Group(); group.position.set(c[0], c[1], c[2]); group.scale.setScalar(c[3]); scene.add(group); underwaterHidden.push(group);
+        for (let j = 0; j < 4; j++) { const m = addMesh(group, GEO.sphere, cloudMat, (j - 1.5) * .65, Math.sin(j * 2) * .18, 0, .75, .38 + (j % 2) * .12, .45); m.castShadow = false; }
+        group.userData.baseX = c[0]; group.userData.phase = index * 2; clouds.push(group);
+      });
+    }
+
+    // --- Procedural audio: soft generative notes plus filtered noise for water and breeze.
+    function ensureAudio() {
+      if (!audio.ctx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext; if (!AudioContextClass) return;
+        try {
+          audio.ctx = new AudioContextClass(); audio.master = audio.ctx.createGain(); audio.master.connect(audio.ctx.destination);
+          audio.musicGain = audio.ctx.createGain(); audio.musicGain.connect(audio.master);
+          audio.ambienceGain = audio.ctx.createGain(); audio.ambienceGain.connect(audio.master);
+          const length = audio.ctx.sampleRate * 2, buffer = audio.ctx.createBuffer(1, length, audio.ctx.sampleRate), data = buffer.getChannelData(0);
+          for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1; audio.noise = buffer;
+          const water = audio.ctx.createBufferSource(), waterFilter = audio.ctx.createBiquadFilter(), waterGain = audio.ctx.createGain();
+          water.buffer = buffer; water.loop = true; waterFilter.type = 'bandpass'; waterFilter.frequency.value = 720; waterFilter.Q.value = .65; waterGain.gain.value = .032;
+          water.connect(waterFilter).connect(waterGain).connect(audio.ambienceGain); water.start();
+          const breeze = audio.ctx.createBufferSource(), breezeFilter = audio.ctx.createBiquadFilter(), breezeGain = audio.ctx.createGain();
+          breeze.buffer = buffer; breeze.loop = true; breezeFilter.type = 'lowpass'; breezeFilter.frequency.value = 480; breezeGain.gain.value = .018;
+          breeze.connect(breezeFilter).connect(breezeGain).connect(audio.ambienceGain); breeze.start();
+          const lfo = audio.ctx.createOscillator(), lfoGain = audio.ctx.createGain(); lfo.frequency.value = .13; lfoGain.gain.value = .009; lfo.connect(lfoGain).connect(waterGain.gain); lfo.start();
+          audio.started = true; audio.nextNote = audio.ctx.currentTime + .1; setVolume(state.volume); setMusic(state.musicOn);
+        } catch (error) { window.__tidehavenErrors.push('Audio: ' + error.message); }
+      }
+      if (audio.ctx?.state === 'suspended') audio.ctx.resume().catch(() => {});
+    }
+    function setVolume(value) {
+      state.volume = clamp(value, 0, 1); if (audio.master && audio.ctx) audio.master.gain.setTargetAtTime(state.volume * .72, audio.ctx.currentTime, .05);
+      $('volume-value').textContent = Math.round(state.volume * 100) + '%'; $('volume').value = Math.round(state.volume * 100);
+    }
+    function setMusic(on) {
+      state.musicOn = on; const b = $('music-button'); b.textContent = on ? 'Music on' : 'Music off'; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+      if (audio.musicGain && audio.ctx) audio.musicGain.gain.setTargetAtTime(on && !audio.paused ? .24 : 0, audio.ctx.currentTime, .08);
+      if (audio.ambienceGain && audio.ctx) audio.ambienceGain.gain.setTargetAtTime(audio.paused ? 0 : .8, audio.ctx.currentTime, .08);
+    }
+    function playNote(freq, when, duration, volume) {
+      if (!audio.ctx || !audio.musicGain) return;
+      const osc = audio.ctx.createOscillator(), gain = audio.ctx.createGain(), filter = audio.ctx.createBiquadFilter();
+      osc.type = 'sine'; osc.frequency.value = freq; filter.type = 'lowpass'; filter.frequency.value = 1800;
+      gain.gain.setValueAtTime(0, when); gain.gain.linearRampToValueAtTime(volume, when + .12); gain.gain.exponentialRampToValueAtTime(.0001, when + duration);
+      osc.connect(filter).connect(gain).connect(audio.musicGain); osc.start(when); osc.stop(when + duration + .05);
+    }
+    function updateAudio() {
+      if (!audio.ctx || !audio.started || audio.paused) return;
+      const chords = [[261.63,329.63,392.0],[220.0,261.63,329.63],[174.61,220.0,261.63],[196.0,246.94,293.66]];
+      while (audio.nextNote < audio.ctx.currentTime + .45) {
+        const chord = chords[audio.chord % chords.length]; chord.forEach((f, i) => playNote(f * (i === 2 ? 2 : 1), audio.nextNote + i * .16, 2.8, .045));
+        playNote(chord[0] / 2, audio.nextNote, 3.4, .035); audio.nextNote += 2.15; audio.chord++;
+      }
+    }
+    function playSplash(strength = 1) {
+      if (!audio.ctx || !audio.noise) return;
+      const source = audio.ctx.createBufferSource(), filter = audio.ctx.createBiquadFilter(), gain = audio.ctx.createGain(), now = audio.ctx.currentTime;
+      source.buffer = audio.noise; filter.type = 'bandpass'; filter.frequency.setValueAtTime(1100, now); filter.frequency.exponentialRampToValueAtTime(360, now + .45); filter.Q.value = .8;
+      gain.gain.setValueAtTime(.0001, now); gain.gain.linearRampToValueAtTime(.13 * strength, now + .025); gain.gain.exponentialRampToValueAtTime(.0001, now + .55);
+      source.connect(filter).connect(gain).connect(audio.master); source.start(now); source.stop(now + .6);
+    }
+    function setPaused(paused) {
+      state.paused = paused; audio.paused = paused; const b = $('pause-button'); b.textContent = paused ? 'Resume' : 'Pause'; b.classList.toggle('active', paused); b.setAttribute('aria-pressed', String(paused));
+      if (audio.ctx) { audio.musicGain.gain.setTargetAtTime(state.musicOn && !paused ? .24 : 0, audio.ctx.currentTime, .08); audio.ambienceGain.gain.setTargetAtTime(paused ? 0 : .8, audio.ctx.currentTime, .08); if (!paused) audio.nextNote = audio.ctx.currentTime + .1; }
+      toast(paused ? 'World paused · the lagoon is holding its breath' : 'World resumed');
+    }
+
+    // --- Lighting presets are interpolated, including emissive windows and lanterns.
+    const lightPresets = {
+      day: { bg: '#d9eceb', fog: '#d9eceb', sun: '#fff0d0', sunIntensity: 2.7, sunPos: [9,14,7], hemiSky: '#d8f2f0', hemiGround: '#b18a62', hemiIntensity: 1.35, ambient: .32, exposure: 1.08, window: .35, lantern: .18, stars: 0 },
+      sunset: { bg: '#e6b08e', fog: '#e6b08e', sun: '#ffad68', sunIntensity: 2.1, sunPos: [-10,6,8], hemiSky: '#f2b18d', hemiGround: '#6f5260', hemiIntensity: 1.0, ambient: .26, exposure: 1.02, window: 1.2, lantern: 1.1, stars: .08 },
+      night: { bg: '#14253b', fog: '#14253b', sun: '#91b7ff', sunIntensity: .72, sunPos: [-7,12,-5], hemiSky: '#284969', hemiGround: '#182331', hemiIntensity: .72, ambient: .22, exposure: .92, window: 2.4, lantern: 2.1, stars: .85 }
+    };
+    const currentLight = { bg: new THREE.Color(lightPresets.day.bg), fog: new THREE.Color(lightPresets.day.fog), sun: new THREE.Color(lightPresets.day.sun), hemiSky: new THREE.Color(lightPresets.day.hemiSky), hemiGround: new THREE.Color(lightPresets.day.hemiGround), sunIntensity: 2.7, sunPos: new THREE.Vector3(9,14,7), hemiIntensity: 1.35, ambient: .32, exposure: 1.08, window: .35, lantern: .18, stars: 0 };
+    function setTimeOfDay(mode) {
+      state.time = mode; document.querySelectorAll('#time-buttons button').forEach(b => { const active = b.dataset.time === mode; b.classList.toggle('active', active); b.setAttribute('aria-pressed', String(active)); });
+      toast(mode === 'day' ? 'Morning light on the lagoon' : mode === 'sunset' ? 'The last warm light of day' : 'Lanterns come out after dark');
+    }
+    function updateLighting(dt) {
+      const p = lightPresets[state.time], k = 1 - Math.exp(-2.2 * dt);
+      currentLight.bg.lerp(new THREE.Color(p.bg), k); currentLight.fog.lerp(new THREE.Color(p.fog), k); currentLight.sun.lerp(new THREE.Color(p.sun), k);
+      currentLight.hemiSky.lerp(new THREE.Color(p.hemiSky), k); currentLight.hemiGround.lerp(new THREE.Color(p.hemiGround), k); currentLight.sunPos.lerp(new THREE.Vector3(...p.sunPos), k);
+      for (const key of ['sunIntensity','hemiIntensity','ambient','exposure','window','lantern','stars']) currentLight[key] = lerp(currentLight[key], p[key], k);
+      scene.background.copy(currentLight.bg); scene.fog.color.copy(currentLight.fog); sun.color.copy(currentLight.sun); sun.intensity = currentLight.sunIntensity; sun.position.copy(currentLight.sunPos);
+      hemi.color.copy(currentLight.hemiSky); hemi.groundColor.copy(currentLight.hemiGround); hemi.intensity = currentLight.hemiIntensity; ambient.intensity = currentLight.ambient;
+      renderer.toneMappingExposure = currentLight.exposure; MAT.window.emissiveIntensity = currentLight.window; MAT.lantern.emissiveIntensity = currentLight.lantern;
+      cabinLight.intensity = currentLight.window * 2.2; lanternLights.forEach(l => l.intensity = currentLight.lantern * 3.2); stars.material.opacity = currentLight.stars;
+      waterSurface.material.uniforms.sunColor.value.copy(currentLight.sun);
+    }
+
+    // --- Camera presets use one orthographic camera and a smooth, interruptible tween.
+    const cameraPresets = {
+      overall: { position: [17,14,19], target: [0,-.25,0], zoom: 1 },
+      cozy: { position: [9,6.2,11], target: [1.0,.85,2.0], zoom: 1.35 },
+      underwater: { position: [17,4.5,19], target: [0,-1.5,0], zoom: 1.35 }
+    };
+    function setUnderwaterMode(on) {
+      state.underwaterMode = on;
+      // Keep the aquarium and its inhabitants, but remove the above-water set from this view.
+      underwaterHidden.forEach(object => { if (object) object.visible = !on; });
+      if (waterSurface) waterSurface.material.uniforms.opacity.value = on ? .06 : .16;
+    }
+    function setCameraPreset(name) {
+      const p = cameraPresets[name]; if (!p) return; state.camera = name;
+      setUnderwaterMode(name === 'underwater');
+      cameraTransition = { time: 0, duration: 1.25, fromPosition: camera.position.clone(), fromTarget: controls.target.clone(), fromZoom: camera.zoom, toPosition: new THREE.Vector3(...p.position), toTarget: new THREE.Vector3(...p.target), toZoom: p.zoom };
+      controls.enabled = false; document.querySelectorAll('#camera-buttons button').forEach(b => { const active = b.dataset.camera === name; b.classList.toggle('active', active); b.setAttribute('aria-pressed', String(active)); });
+    }
+    function updateCamera(dt) {
+      if (cameraTransition) {
+        cameraTransition.time += dt; const t = clamp(cameraTransition.time / cameraTransition.duration, 0, 1), e = ease(t);
+        camera.position.lerpVectors(cameraTransition.fromPosition, cameraTransition.toPosition, e); controls.target.lerpVectors(cameraTransition.fromTarget, cameraTransition.toTarget, e); camera.zoom = lerp(cameraTransition.fromZoom, cameraTransition.toZoom, e); camera.updateProjectionMatrix();
+        if (t >= 1) { cameraTransition = null; controls.enabled = true; }
+      }
+      controls.update();
+    }
+    function resize() {
+      const w = innerWidth, h = innerHeight, aspect = w / h, mobile = w <= 760;
+      const frustum = mobile ? 23 : 20;
+      camera.left = -frustum * aspect / 2; camera.right = frustum * aspect / 2; camera.top = frustum / 2; camera.bottom = -frustum / 2; camera.updateProjectionMatrix();
+      renderer.setSize(w, h); applyQuality();
+    }
+    function applyQuality() {
+      const mobile = innerWidth <= 760, low = state.quality === 'low' || (state.quality === 'auto' && (mobile || (navigator.hardwareConcurrency || 8) <= 4));
+      renderer.setPixelRatio(low ? 1 : Math.min(devicePixelRatio || 1, mobile ? 1.5 : 1.75)); renderer.shadowMap.enabled = !low; sun.castShadow = !low;
+      $('quality').value = state.quality;
+    }
+
+    let toastTimer;
+    function toast(message) { const t = $('toast'); t.textContent = message; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
+    function resetWorld() {
+      state.tide = state.tideTarget = INITIAL.tide; state.wind = state.windTarget = INITIAL.wind; state.time = INITIAL.time; state.paused = false; state.kayak = 'moored'; state.camera = 'overall'; state.quality = 'auto'; state.worldTime = 0;
+      leap.active = false; kayakProgress = 0; kayak.position.set(3.8, state.tide + .18, 6.1); kayak.rotation.set(0, -.35, 0);
+      rays.forEach((r, i) => { r.phase = i * 2.1; r.group.rotation.set(0, 0, 0); });
+      dropletData.forEach(p => p.life = 0); ripples.forEach(r => { r.life = 0; r.mesh.material.opacity = 0; });
+      setTimeOfDay('day'); setPaused(false); setCameraPreset('overall'); setVolume(INITIAL.volume); setMusic(true); applyQuality(); updateKayakButton(); $('tide').value = INITIAL.tide; $('wind').value = 35; updateRangeLabels(); toast('Tidehaven restored to its first morning');
+    }
+    function updateRangeLabels() {
+      $('tide-value').textContent = state.tideTarget.toFixed(2) + ' m'; const w = Math.round(state.windTarget * 100); $('wind-value').textContent = w < 20 ? 'Still' : w < 55 ? 'Gentle' : w < 80 ? 'Breezy' : 'Blustery';
+    }
+    function bindInterface() {
+      $('tide').addEventListener('input', e => { state.tideTarget = parseFloat(e.target.value); updateRangeLabels(); });
+      $('wind').addEventListener('input', e => { state.windTarget = parseFloat(e.target.value) / 100; updateRangeLabels(); });
+      $('volume').addEventListener('input', e => { ensureAudio(); setVolume(parseFloat(e.target.value) / 100); });
+      $('quality').addEventListener('change', e => { state.quality = e.target.value; applyQuality(); toast(state.quality === 'low' ? 'Lighter rendering for a smoother visit' : 'Quality set to ' + state.quality); });
+      document.querySelectorAll('#time-buttons button').forEach(b => b.addEventListener('click', () => { ensureAudio(); setTimeOfDay(b.dataset.time); }));
+      document.querySelectorAll('#camera-buttons button').forEach(b => b.addEventListener('click', () => { ensureAudio(); setCameraPreset(b.dataset.camera); }));
+      $('kayak-button').addEventListener('click', () => { ensureAudio(); toggleKayak(); }); $('ray-button').addEventListener('click', () => { ensureAudio(); triggerRayLeap(); });
+      $('pause-button').addEventListener('click', () => { ensureAudio(); setPaused(!state.paused); }); $('reset-button').addEventListener('click', () => { ensureAudio(); resetWorld(); });
+      $('music-button').addEventListener('click', () => { ensureAudio(); setMusic(!state.musicOn); });
+      controls.addEventListener('start', () => { cameraTransition = null; controls.enabled = true; document.querySelectorAll('#camera-buttons button').forEach(b => { b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); }); });
+      document.querySelectorAll('.panel-toggle').forEach(button => button.addEventListener('click', () => { const panel = button.closest('.collapsible'), open = panel.classList.toggle('open'); button.setAttribute('aria-expanded', String(open)); }));
+      window.addEventListener('pointerdown', ensureAudio, { once: true }); window.addEventListener('keydown', ensureAudio, { once: true });
+      window.addEventListener('resize', resize);
+      if (matchMedia('(max-width: 760px)').matches) document.querySelectorAll('.collapsible').forEach(p => p.classList.remove('open'));
+    }
+
+    function updateWater() {
+      waterSurface.position.y = state.tide; waterSurface.material.uniforms.time.value = state.worldTime; waterSurface.material.uniforms.wind.value = state.wind; caustics.material.uniforms.time.value = state.worldTime;
+      waterSides.forEach((m, i) => { const d = i === 0 || i === 2 ? TANK.width : TANK.depth; m.scale.y = state.tide - TANK.bottom; m.position.y = (TANK.bottom + state.tide) / 2; m.scale.x = d; });
+      ripples.forEach(r => { r.mesh.position.y = state.tide + .07; });
+      updateFoam();
+    }
+    function updateWorld(dt) {
+      updateKayak(dt); updateRays(dt); updateFish(); updateAquaticPlants(); updateEffects(dt);
+      trees.forEach((tree, i) => { tree.rotation.z = Math.sin(state.worldTime * 1.15 + tree.userData.phase) * state.wind * .075; tree.rotation.x = Math.cos(state.worldTime * .9 + i) * state.wind * .035; });
+      clouds.forEach(c => { c.position.x = c.userData.baseX + Math.sin(state.worldTime * .08 + c.userData.phase) * state.wind * 2.0; });
+    }
+    function animate(now) {
+      requestAnimationFrame(animate); const dt = Math.min((now - (animate.last || now)) / 1000, .05); animate.last = now; state.frame++;
+      state.tide = damp(state.tide, state.tideTarget, 4.5, dt); state.wind = damp(state.wind, state.windTarget, 4, dt);
+      if (!state.paused) { state.worldTime += dt; updateWorld(dt); } else { updateKayak(0); }
+      updateWater(); updateLighting(dt); updateCamera(dt); updateAudio(); renderer.render(scene, camera);
+      if (state.frame === 2) $('loading').classList.add('hidden');
+    }
+
+    function init() {
+      scene = new THREE.Scene(); scene.background = new THREE.Color(lightPresets.day.bg); scene.fog = new THREE.Fog(lightPresets.day.fog, 25, 52);
+      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true, powerPreference: 'high-performance' });
+      renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      camera = new THREE.OrthographicCamera(-10, 10, 10, -10, .1, 100); camera.position.set(17,14,19);
+      controls = new OrbitControls(camera, renderer.domElement); controls.target.set(0,-.25,0); controls.enableDamping = true; controls.dampingFactor = .075; controls.minZoom = .65; controls.maxZoom = 3; controls.minPolarAngle = .18; controls.maxPolarAngle = Math.PI * .53; controls.rotateSpeed = .65; controls.zoomSpeed = .8; controls.panSpeed = .65; controls.update();
+      hemi = new THREE.HemisphereLight(lightPresets.day.hemiSky, lightPresets.day.hemiGround, 1.35); scene.add(hemi);
+      ambient = new THREE.AmbientLight('#ffffff', .32); scene.add(ambient);
+      sun = new THREE.DirectionalLight(lightPresets.day.sun, 2.7); sun.position.set(9,14,7); sun.castShadow = true; sun.shadow.mapSize.set(2048,2048); sun.shadow.camera.left = -14; sun.shadow.camera.right = 14; sun.shadow.camera.top = 14; sun.shadow.camera.bottom = -14; sun.shadow.camera.near = .5; sun.shadow.camera.far = 45; sun.shadow.bias = -.0004; sun.shadow.normalBias = .035; scene.add(sun);
+      buildIsland(); buildTankAndWater(); buildCabin(); buildLandscape(); buildCabinDetails(); buildPier(); buildKayak(); buildRays(); buildFish(); buildAquaticPlants(); buildBubblesAndEffects(); buildAtmosphere();
+      bindInterface(); resize(); updateKayakButton(); updateRangeLabels(); updateWater(); updateFish(); updateAquaticPlants(); updateEffects(0); updateLighting(.016);
+      window.__tidehaven = { getState: () => ({
+        ready: true, frame: state.frame, worldTime: state.worldTime, paused: state.paused, tide: state.tide, tideTarget: state.tideTarget, wind: state.wind, time: state.time,
+        kayakMode: state.kayak, kayakPosition: kayak.position.toArray(), rayLeap: leap.active, rayPosition: rays[0].group.position.toArray(), cameraPreset: state.camera, underwaterMode: !!state.underwaterMode,
+        cameraPosition: camera.position.toArray(), cameraTarget: controls.target.toArray(), cameraZoom: camera.zoom, quality: state.quality, pixelRatio: renderer.getPixelRatio(), shadows: renderer.shadowMap.enabled,
+        rayPositions: rays.map(ray => ray.group.position.toArray()), hiddenVisible: underwaterHidden.map(object => !!object.visible),
+        water: { surfaceY: waterSurface.position.y, frontFaceHeight: waterSides[0].scale.y, foamVertices: foamPositions.length / 3, surfaceOpacity: waterSurface.material.uniforms.opacity.value }, audio: { started: audio.started, context: audio.ctx?.state || 'none', musicOn: state.musicOn, volume: state.volume },
+        lighting: { sunIntensity: currentLight.sunIntensity, exposure: currentLight.exposure, window: currentLight.window, lantern: currentLight.lantern, stars: currentLight.stars },
+        counts: { rays: rays.length, fish: fishData.length, bubbles: bubbleData.length, trees: trees.length, plants: plantData.length },
+        effects: { droplets: dropletData.filter(p => p.life > 0).length, ripples: ripples.filter(r => r.life > 0).length }, errors: window.__tidehavenErrors
+      }) };
+      requestAnimationFrame(animate);
+    }
+    try { init(); } catch (error) {
+      window.__tidehavenErrors.push(error.stack || error.message); $('loading-message').textContent = 'The lagoon could not start. Please check WebGL and the CDN connection, then reload.'; console.error(error);
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gridline Keep — Tower Defense</title>
+<style>
+  :root{
+    --bg:#0e1320; --panel:#161d2e; --panel2:#1d2639; --line:#2a3654;
+    --text:#dbe4f5; --dim:#8fa0c0; --gold:#ffcf5c; --good:#3ddc97;
+    --bad:#ff6b6b; --teal:#35d0ba; --orange:#ff9e4a; --cyan:#6fd8ff; --violet:#b48cff;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{background:var(--bg); color:var(--text);
+    font:14px/1.45 system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif;}
+  header{display:flex; align-items:center; gap:14px; padding:10px 16px;
+    border-bottom:1px solid var(--line); background:#111827;}
+  header h1{font-size:17px; letter-spacing:2px; color:var(--gold); font-weight:700;}
+  header h1 small{color:var(--dim); letter-spacing:1px; font-weight:400; font-size:11px; margin-left:8px;}
+  .hbtns{margin-left:auto; display:flex; gap:8px;}
+  button{background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:8px; padding:7px 13px; cursor:pointer; font:inherit; font-size:13px;}
+  button:hover{border-color:#43598c; background:#243154;}
+  button.primary{background:#28407a; border-color:#3a5a9f; font-weight:600;}
+  button.primary:hover{background:#31508f;}
+  button.danger{background:#57222b; border-color:#7c3441;}
+  button.active{outline:2px solid var(--gold);}
+  button:disabled{opacity:.45; cursor:not-allowed;}
+  main{display:flex; gap:14px; padding:14px 16px; align-items:flex-start; flex-wrap:wrap;}
+  #stage{position:relative; border:1px solid var(--line); border-radius:10px;
+    overflow:hidden; box-shadow:0 10px 40px rgba(0,0,0,.5);}
+  canvas#cv{display:block; touch-action:none; max-width:100%;}
+  #overlay{position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    background:rgba(8,11,20,.78); backdrop-filter:blur(3px); z-index:5;}
+  #overlay .card{background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    padding:26px 34px; text-align:center; max-width:460px;}
+  #overlay h2{font-size:26px; margin-bottom:10px; letter-spacing:1px;}
+  #overlay p{color:var(--dim); margin-bottom:8px;}
+  #overlay .win{color:var(--good);} #overlay .lose{color:var(--bad);}
+  #overlay .stats{margin:12px 0; text-align:left; display:inline-block;}
+  #toast{position:absolute; left:50%; top:12px; transform:translateX(-50%);
+    background:#000c; border:1px solid var(--line); color:var(--text); padding:6px 14px;
+    border-radius:8px; font-size:13px; opacity:0; transition:opacity .3s; pointer-events:none; z-index:6;
+    white-space:nowrap;}
+  aside#panel{width:302px; display:flex; flex-direction:column; gap:10px;}
+  .sec{background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px;}
+  .sec h3{font-size:11px; text-transform:uppercase; letter-spacing:1.5px; color:var(--dim); margin-bottom:7px;}
+  #statusRow{display:flex; gap:8px;}
+  .stat{flex:1; background:var(--panel2); border:1px solid var(--line); border-radius:8px;
+    padding:6px 8px; text-align:center;}
+  .stat b{display:block; font-size:17px;}
+  .stat span{font-size:10px; color:var(--dim); text-transform:uppercase; letter-spacing:1px;}
+  #goldV{color:var(--gold);} #livesV{color:var(--bad);} #waveV{color:var(--cyan);}
+  #shop{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
+  .shopCard{background:var(--panel2); border:1px solid var(--line); border-radius:9px;
+    padding:8px; cursor:pointer; position:relative; text-align:center;}
+  .shopCard:hover{border-color:#43598c;}
+  .shopCard.sel{outline:2px solid var(--gold);}
+  .shopCard .ico{width:26px; height:26px; margin:2px auto 5px;}
+  .shopCard .nm{font-weight:600; font-size:12px;}
+  .shopCard .cost{color:var(--gold); font-size:12px; font-weight:700;}
+  .shopCard .role{font-size:9px; color:var(--dim); text-transform:uppercase; letter-spacing:1px;}
+  .shopCard.cant{opacity:.5;}
+  .ico.dart{border-radius:50%; background:var(--teal);}
+  .ico.mortar{border-radius:50%; border:5px solid var(--orange); background:transparent;}
+  .ico.cryo{background:var(--cyan); transform:rotate(45deg); width:20px!important; height:20px!important; margin:5px auto 7px!important;}
+  .ico.tesla{background:var(--violet); border-radius:5px;}
+  #selBox .row{display:flex; justify-content:space-between; font-size:12px; padding:1px 0;}
+  #selBox .row b{color:var(--text);}
+  #selBtns{display:flex; gap:8px; margin-top:8px;}
+  #selBtns button{flex:1; padding:6px;}
+  #meterBarWrap{height:14px; background:var(--panel2); border:1px solid var(--line);
+    border-radius:7px; position:relative; overflow:hidden; margin:6px 0 4px;}
+  #meterFill{height:100%; width:0%; transition:width .6s;
+    background:linear-gradient(90deg,#ff5252,#ffb340 38%,#ffe14d 55%,#3ddc97 78%);}
+  #meterGrade{float:right; font-size:22px; font-weight:800; line-height:1;}
+  #meterMsg{font-size:12px; color:var(--dim); min-height:30px;}
+  #meterHist{display:flex; gap:3px; margin-top:6px;}
+  .hdot{flex:1; height:5px; border-radius:2px; background:#243154;}
+  #nextComp{display:flex; flex-wrap:wrap; gap:5px;}
+  .chip{font-size:11px; background:var(--panel2); border:1px solid var(--line);
+    border-radius:20px; padding:2px 8px; display:flex; align-items:center; gap:5px;}
+  .chip i{width:9px; height:9px; border-radius:50%; display:inline-block;}
+  #waveRow{display:flex; gap:8px; align-items:center;}
+  #waveRow button{flex:1;}
+  label.chk{display:flex; gap:6px; align-items:center; font-size:12px; color:var(--dim); white-space:nowrap; cursor:pointer;}
+  #editorBox button{width:100%; margin-top:6px;}
+  #editorBox p{font-size:11px; color:var(--dim); margin-top:6px;}
+  .hide{display:none!important;}
+  .kbd{border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 5px;
+    font-size:11px; background:var(--panel2);}
+  #helpLine{font-size:11px; color:var(--dim);}
+  #banner{margin:0 16px;}
+</style>
+</head>
+<body>
+<header>
+  <h1>&#9675; GRIDLINE KEEP <small>tower defense</small></h1>
+  <div class="hbtns">
+    <button id="btnPause" title="Pause / resume (Space)">&#10073;&#10073; Pause</button>
+    <button id="btnSpeed" title="Game speed">1&times;</button>
+    <button id="btnRestart" title="Restart run">&#8635; Restart</button>
+    <button id="btnEditor" title="Toggle map editor">&#9998; Map Editor</button>
+  </div>
+</header>
+
+<main>
+  <div id="stage">
+    <canvas id="cv" width="800" height="520"></canvas>
+    <div id="overlay">
+      <div class="card" id="ovCard">
+        <h2>GRIDLINE KEEP</h2>
+        <p>Build towers beside the road and survive <b>15 waves</b>.</p>
+        <p style="font-size:12px">Click a shop card, then a free grass tile to build.<br>
+        Click a built tower to <b>upgrade</b> or <b>sell</b> it.<br>
+        Only the <span style="color:var(--violet)">Tesla Coil</span> can shoot flying enemies!<br>
+        Right-click or <span class="kbd">Esc</span> cancels. <span class="kbd">Space</span> pauses.</p>
+        <p style="margin-top:10px"><button class="primary" id="ovBtn">Start Playing</button></p>
+      </div>
+    </div>
+    <div id="toast"></div>
+  </div>
+
+  <aside id="panel">
+    <div class="sec">
+      <div id="statusRow">
+        <div class="stat"><b id="goldV">250</b><span>Gold</span></div>
+        <div class="stat"><b id="livesV">20</b><span>Lives</span></div>
+        <div class="stat"><b id="waveV">0/15</b><span>Wave</span></div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h3>Wave</h3>
+      <div id="waveRow">
+        <button class="primary" id="btnWave">Start Wave 1</button>
+        <label class="chk"><input type="checkbox" id="chkAuto" checked> auto</label>
+      </div>
+      <div style="height:7px"></div>
+      <div id="nextComp"></div>
+    </div>
+
+    <div class="sec">
+      <h3>Shop <span id="helpLine" style="float:right;text-transform:none;letter-spacing:0">select, then click map</span></h3>
+      <div id="shop"></div>
+    </div>
+
+    <div class="sec hide" id="selSec">
+      <h3>Selected Tower</h3>
+      <div id="selBox"></div>
+      <div id="selBtns">
+        <button id="btnUpg" class="primary"></button>
+        <button id="btnSell" class="danger"></button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h3>Balancing Meter <span id="meterGrade">&ndash;</span></h3>
+      <div id="meterBarWrap"><div id="meterFill"></div></div>
+      <div id="meterMsg">Finish a wave to get your efficiency rating.</div>
+      <div id="meterHist"></div>
+    </div>
+
+    <div class="sec hide" id="editorSec">
+      <h3>Map Editor</h3>
+      <div id="editorBox">
+        <p style="margin-top:0"><b>Drag</b> the handles (S=spawn, B=base, dots=turns).
+        <b>Click</b> a grass tile to toggle rock (blocks building).</p>
+        <button id="btnAddTurn">+ Add turn</button>
+        <button id="btnDelTurn">&minus; Remove last turn</button>
+        <button id="btnMapReset">Reset to default map</button>
+        <p>&#9888; Any map change <b>resets the current run</b>. Path stays in bounds; max 6 turns.</p>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<script>
+"use strict";
+/* ============================================================================
+   DEVELOPER NOTE — balancing & enemy scaling
+   ----------------------------------------------------------------------------
+   ENEMY SCALING: each wave n uses a multiplicative HP curve
+       hpMult(n) = 1.17^(n-1)
+   while enemy COUNTS grow linearly (group sizes are small linear functions of
+   n with caps). Reward per kill scales with  (1 + 0.08*n) and the wave-clear
+   bonus with (25 + 8n), so total income grows roughly quadratically — a bit
+   slower than HP*count — which makes late waves force upgrades (superlinear
+   DPS per gold) instead of raw spam. Bosses (waves 5/10/15) have their own HP
+   pool but share the same curve, and leak for 5 lives.
+   RESISTANCE MATRIX is the real balancing lever: Brutes & Bosses halve PHYSICAL
+   damage (darts/mortars), Shamans take only 30% MAGIC (cryo/tesla), and FLYERS
+   can only be hit by the Tesla coil. No single tower type scales a full run;
+   the meter punishes ignoring a threat class.
+   BALANCING METER: after every wave we sample four cheap proxies —
+     leakRatio  = leaked HP / spawned HP           (under-powered / bad coverage)
+     wasteRatio = overkill damage / total damage   (splash & fire-rate waste)
+     idlePenalty= max(0, 0.40 - towerDPS*dur/damageDealt)  (over-building)
+     aaFlag     = wave contained flyers while 0 gold sits in Tesla towers
+   score = clamp(100 - 60*leak - 45*waste - 26*idlePenalty/0.4 - 25*aa, 0..100),
+   mapped to an A..F grade with the dominant fault chosen as advice text.
+   ============================================================================ */
+
+/* ----------------------------- tiny utils -------------------------------- */
+const $ = id => document.getElementById(id);
+const clamp = (v,a,b)=>v<a?a:(v>b?b:v);
+const dist = (x1,y1,x2,y2)=>Math.hypot(x2-x1,y2-y1);
+const key = (c,r)=>c+","+r;
+let toastT=null;
+function toast(msg){
+  const t=$("toast"); t.textContent=msg; t.style.opacity=1;
+  clearTimeout(toastT); toastT=setTimeout(()=>t.style.opacity=0,1800);
+}
+
+/* ----------------------------- grid & map -------------------------------- */
+const COLS=20, ROWS=13, CELL=40;
+const W=COLS*CELL, H=ROWS*CELL;
+const cv=$("cv"), ctx=cv.getContext("2d");
+const TOTAL=15;
+const DEF_WAY=[{c:0,r:3},{c:6,r:3},{c:6,r:9},{c:13,r:9},{c:13,r:3},{c:19,r:3}];
+
+let waypoints, rocks, pathCells, pathSet, pxPath, segLens, totalLen;
+
+function center(c,r){ return {x:c*CELL+CELL/2, y:r*CELL+CELL/2}; }
+
+function buildPath(){
+  const pts=[{...waypoints[0]}], cells=[];
+  const pushCell=(c,r)=>{ const k=key(c,r); if(!cells.length||cells[cells.length-1].k!==k) cells.push({k,c,r}); };
+  pushCell(waypoints[0].c,waypoints[0].r);
+  for(let i=1;i<waypoints.length;i++){
+    const a=waypoints[i-1], b=waypoints[i];
+    const dc=Math.sign(b.c-a.c), dr=Math.sign(b.r-a.r);
+    let c=a.c;
+    while(c!==b.c){ c+=dc; pushCell(c,a.r); }
+    let r=a.r;
+    while(r!==b.r){ r+=dr; pushCell(b.c,r); }
+    if(a.c!==b.c && a.r!==b.r) pts.push({c:b.c,r:a.r});   // L-corner
+    pts.push({...b});
+  }
+  // dedupe consecutive equal corner points
+  const ded=[pts[0]];
+  for(let i=1;i<pts.length;i++) if(ded[ded.length-1].c!==pts[i].c||ded[ded.length-1].r!==pts[i].r) ded.push(pts[i]);
+  waypoints = ded.map(p=>({c:clamp(p.c,0,COLS-1), r:clamp(p.r,0,ROWS-1)}));
+  pathCells = cells;
+  pathSet = new Set(cells.map(x=>x.k));
+  pxPath = waypoints.map(p=>center(p.c,p.r));
+  // start at the edge of the canvas so enemies walk in, end exactly at base
+  pxPath[0] = {x:-14, y:center(waypoints[0].c,waypoints[0].r).y};
+  pxPath[pxPath.length-1] = {x:W+2, y:center(waypoints.at(-1).c,waypoints.at(-1).r).y};
+  segLens=[]; totalLen=0;
+  for(let i=1;i<pxPath.length;i++){
+    const l=dist(pxPath[i-1].x,pxPath[i-1].y,pxPath[i].x,pxPath[i].y);
+    segLens.push(l); totalLen+=l;
+  }
+  // rocks can never sit under the road
+  for(const k of [...pathSet]) rocks.delete(k);
+}
+function pointAt(d){
+  d=clamp(d,0,totalLen);
+  for(let i=0;i<segLens.length;i++){
+    if(d<=segLens[i]){
+      const t=segLens[i]?d/segLens[i]:0, a=pxPath[i], b=pxPath[i+1];
+      return {x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t};
+    }
+    d-=segLens[i];
+  }
+  return {...pxPath.at(-1)};
+}
+
+/* ------------------------------ defs ------------------------------------- */
+const TOWERS=[
+ { id:"dart",  name:"Dart Tower", cost:50,  kind:"phys", air:false,
+   note:"Fast single-target", lv:[
+     {dmg:12, rng:110, rate:2.4},
+     {dmg:19, rng:122, rate:2.7, up:60},
+     {dmg:30, rng:135, rate:3.1, up:95}]},
+ { id:"mortar",name:"Mortar",     cost:115, kind:"phys", air:false,
+   note:"Splash — shreds packs", lv:[
+     {dmg:40, rng:150, rate:0.55, splash:55},
+     {dmg:62, rng:162, rate:0.60, splash:63, up:120},
+     {dmg:95, rng:175, rate:0.66, splash:72, up:185}]},
+ { id:"cryo",  name:"Cryo Spire", cost:85,  kind:"magic", air:false,
+   note:"Slows ground enemies", lv:[
+     {dmg:6,  rng:100, rate:1.15, slow:.50, slowT:1.6},
+     {dmg:10, rng:110, rate:1.25, slow:.55, slowT:1.8, up:80},
+     {dmg:16, rng:122, rate:1.35, slow:.62, slowT:2.0, up:130}]},
+ { id:"tesla", name:"Tesla Coil", cost:150, kind:"magic", air:true,
+   note:"Chains — ONLY anti-air", lv:[
+     {dmg:16, rng:125, rate:1.3, chain:3},
+     {dmg:25, rng:138, rate:1.4, chain:4, up:150},
+     {dmg:40, rng:152, rate:1.5, chain:5, up:220}]},
+];
+const ENEMIES={
+ grunt: {name:"Grunt",   hp:55,  sp:52, bounty:7,  color:"#57d977", r:9},
+ runner:{name:"Runner",  hp:34,  sp:96, bounty:6,  color:"#ffd75e", r:7},
+ brute: {name:"Brute",   hp:170, sp:30, bounty:14, color:"#ff9e4a", r:12, armorPhys:.5},
+ bat:   {name:"Bat",     hp:60,  sp:78, bounty:9,  color:"#b48cff", r:8,  flying:true},
+ shaman:{name:"Shaman",  hp:90,  sp:46, bounty:11, color:"#6fd8ff", r:9,  resistMagic:.7},
+ boss:  {name:"Boss",    hp:900, sp:26, bounty:60, color:"#ff5d5d", r:16, armorPhys:.5, resistMagic:.4, leakLives:5},
+};
+function waveDef(w){
+  const g=[{t:"grunt", n:Math.min(22,5+w), g:.8}];
+  if(w>=2)  g.push({t:"runner", n:Math.min(14,1+w), g:.55});
+  if(w>=3)  g.push({t:"brute",  n:Math.min(9,Math.floor(w/2)), g:1.1});
+  if(w>=4)  g.push({t:"bat",    n:Math.min(12,2+Math.floor((w-3)*0.8)), g:.7});
+  if(w>=6)  g.push({t:"shaman", n:Math.min(8,Math.floor((w-3)/3)), g:1.0});
+  if(w===5||w===10)  g.push({t:"boss", n:1, g:2.5});
+  if(w===15)         g.push({t:"boss", n:2, g:3});
+  return g;
+}
+const hpMult = w => Math.pow(1.17, w-1);
+const bounty = (base,w) => Math.round(base*(1+0.08*w));
+const waveBonus = w => 25 + 8*w;
+
+/* ------------------------------ state ------------------------------------ */
+const G = {
+  state:"intro", editor:false, paused:false, speed:1,
+  gold:250, lives:20, wave:0, kills:0, goldEarned:0,
+  enemies:[], projectiles:[], beams:[], fx:[], texts:[],
+  queue:[], spawnT:0, waveClock:0, waveActive:false, autoTimer:0,
+  shopSel:-1, sel:null, hover:null, dragging:-1,
+  stats:null, meter:[], flash:0,
+};
+function newStats(){ return {dealt:0, wasted:0, leakedN:0, leakedHP:0, spawnedHP:0, air:false, spend:0}; }
+
+function resetRun(why){
+  Object.assign(G,{gold:250, lives:20, wave:0, kills:0, goldEarned:0,
+    enemies:[], projectiles:[], beams:[], fx:[], texts:[], queue:[],
+    spawnT:0, waveClock:0, waveActive:false, autoTimer:0,
+    shopSel:-1, sel:null, stats:newStats(), flash:0, meter:[]});
+  towers.length=0;
+  if(G.state!=="intro" && G.state!=="editor") G.state="ready";
+  renderAll(); if(why) toast(why);
+}
+const towers=[];
+
+/* --------------------------- wave control -------------------------------- */
+function startWave(){
+  if(G.waveActive || G.state!=="ready") return;
+  const w=G.wave+1, def=waveDef(w);
+  G.stats=newStats(); G.stats.air = def.some(gr=>ENEMIES[gr.t].flying);
+  G.queue=[]; let t=0.4;
+  for(const gr of def) for(let i=0;i<gr.n;i++){ G.queue.push({type:gr.t, t}); t+=gr.g; }
+  G.spawnT=0; G.waveClock=0; G.waveActive=true; G.state="wave";
+  renderAll();
+}
+function spawnEnemy(type){
+  const d=ENEMIES[type], w=G.wave+1;
+  const hp=Math.round(d.hp*hpMult(w));
+  G.stats.spawnedHP+=hp;
+  G.enemies.push({type, def:d, hp, maxHp:hp, bounty:bounty(d.bounty,w),
+    sp:d.sp, dist:0, x:pxPath[0].x, y:pxPath[0].y, slowF:0, slowT:0, dead:false, wobble:Math.random()*6});
+}
+function waveComplete(){
+  G.waveActive=false; G.wave++;
+  const bonus=waveBonus(G.wave); G.gold+=bonus; G.goldEarned+=bonus;
+  addText(center(waypoints.at(-1).c,waypoints.at(-1).r).x-40, center(waypoints.at(-1).c,waypoints.at(-1).r).y, "+"+bonus+"g", "#ffcf5c");
+  computeMeter();
+  if(G.wave>=TOTAL){ G.state="won"; showOverlay("won"); }
+  else { G.state="ready"; G.autoTimer=3.2; }
+  renderAll();
+}
+
+/* ------------------------ balancing meter -------------------------------- */
+function towerDPS(t){ const d=TOWERS[t.def_i].lv[t.lvl];
+  return d.dmg*d.rate*(d.chain?d.chain*0.8:1)*(d.splash?3:1); }
+function computeMeter(){
+  const s=G.stats;
+  const dur=Math.max(1,G.waveClock);
+  let dps=0, teslaInv=0;
+  for(const t of towers){ dps+=towerDPS(t); if(TOWERS[t.def_i].id==="tesla") teslaInv+=t.spent; }
+  const u = dps? clamp(s.dealt/(dps*dur),0,1) : 0;               // utilisation
+  const waste = s.dealt? clamp(s.wasted/s.dealt,0,1) : 0;        // overkill fraction
+  const leak  = s.spawnedHP? clamp(s.leakedHP/s.spawnedHP,0,1) : 0;
+  const idle  = G.wave>=2 && towers.length===0 ? 1 : clamp(Math.max(0,0.40-u)/0.40,0,1);
+  const aa    = (s.air && teslaInv===0) ? 1 : 0;
+  let score = 100 - 60*leak - 45*waste - 26*idle - 25*aa;
+  if(s.leakedN) score -= Math.min(10, s.leakedN*4);
+  score = Math.round(clamp(score,0,100));
+  const grade = score>=85?"A":score>=70?"B":score>=55?"C":score>=40?"D":"E";
+  // dominant-fault advice
+  let msg;
+  if(aa)               msg="Air threat with zero Tesla investment — flyers are free freight. Buy anti-air!";
+  else if(leak>0.08)   msg=`Leaks! ${Math.round(leak*100)}% of this wave's HP got through — add DPS or slow near the road.`;
+  else if(waste>0.35)  msg="Heavy overkill — splash is burning gold on dying enemies. Trade volume for a few good towers.";
+  else if(idle>0.5)    msg="Towers idled most of the wave: over-built or bad coverage. Bank gold and reposition.";
+  else if(G.gold<60)   msg="Winning but broke — rely on wave bonuses, don't over-spend early.";
+  else if(s.air&&aa===0&&teslaInv<150) msg="Anti-air is thin. Flyers scale like everything else.";
+  else                 msg="Solid run — damage, spend and coverage are in balance.";
+  G.meter.push({w:G.wave, score, grade, msg});
+  renderMeter();
+}
+
+/* --------------------------- damage engine ------------------------------- */
+function applyDamage(e, raw, kind){
+  if(e.dead) return;
+  let mul=1;
+  if(kind==="phys" && e.def.armorPhys) mul*=1-e.def.armorPhys;
+  if(kind==="magic" && e.def.resistMagic) mul*=1-e.def.resistMagic;
+  const dmg=raw*mul;
+  e.hp-=dmg;
+  G.stats.dealt+=dmg;
+  if(e.hp<0) G.stats.wasted+=-e.hp;
+  if(e.hp<=0){
+    e.dead=true; G.kills++; G.gold+=e.bounty; G.goldEarned+=e.bounty;
+    addText(e.x,e.y,"+"+e.bounty+"g","#ffe14d");
+    G.fx.push({type:"puff", x:e.x, y:e.y, r:e.def.r, t:0, life:.3, color:e.def.color});
+  }
+}
+function applySlow(e,f,t){ if(!e.def.flying){ e.slowF=Math.max(e.slowF,f); e.slowT=Math.max(e.slowT,t);} }
+
+/* ------------------------------ towers ----------------------------------- */
+function towerAt(c,r){ return towers.find(t=>t.c===c&&t.r===r); }
+function canBuild(c,r){
+  return c>=0&&c<COLS&&r>=0&&r<ROWS && !pathSet.has(key(c,r)) && !rocks.has(key(c,r)) && !towerAt(c,r);
+}
+function placeTower(def_i,c,r){
+  const def=TOWERS[def_i];
+  if(G.gold<def.cost){ toast("Not enough gold"); return; }
+  if(!canBuild(c,r)){ toast("Blocked tile"); return; }
+  G.gold-=def.cost;
+  towers.push({def_i, lvl:0, c, r, x:center(c,r).x, y:center(c,r).y, cd:0, spent:def.cost, angle:0, zaps:0});
+  if(G.stats) G.stats.spend+=def.cost;
+  renderAll();
+}
+function upgradeCost(t){ const nx=TOWERS[t.def_i].lv[t.lvl+1]; return nx?nx.up:0; }
+function sellValue(t){ return Math.round(t.spent*0.7); }
+function upgradeSel(){
+  const t=G.sel; if(!t) return;
+  const cost=upgradeCost(t); if(!cost||G.gold<cost) return;
+  G.gold-=cost; t.spent+=cost; t.lvl++;
+  if(G.stats) G.stats.spend+=cost;
+  toast(TOWERS[t.def_i].name+" → level "+(t.lvl+1)); renderAll();
+}
+function sellSel(){
+  const t=G.sel; if(!t) return;
+  G.gold+=sellValue(t);
+  towers.splice(towers.indexOf(t),1); G.sel=null;
+  renderAll();
+}
+
+/* --------------------------- targeting/firing ----------------------------- */
+function pickTarget(t, def, lv){
+  let best=null;
+  for(const e of G.enemies){
+    if(e.dead || e.dist<=0) continue;
+    if(e.def.flying && !def.air) continue;
+    if(dist(t.x,t.y,e.x,e.y) > lv.rng+e.def.r) continue;
+    if(!best || e.dist>best.dist) best=e;
+  }
+  return best;
+}
+function fire(t, def, lv){
+  const tgt=pickTarget(t,def,lv); if(!tgt) return false;
+  t.angle=Math.atan2(tgt.y-t.y,tgt.x-t.x);
+  if(def.id==="tesla"){
+    const pts=[{x:t.x,y:t.y}]; let cur=tgt, dmg=lv.dmg, hit=new Set();
+    for(let i=0;i<lv.chain;i++){
+      hit.add(cur);
+      pts.push({x:cur.x,y:cur.y});
+      applyDamage(cur,dmg,def.kind);
+      dmg*=0.72;
+      let nxt=null,bd=95;
+      for(const e of G.enemies){ if(e.dead||hit.has(e)) continue;
+        const d=dist(cur.x,cur.y,e.x,e.y); if(d<bd){bd=d;nxt=e;} }
+      if(!nxt) break; cur=nxt;
+    }
+    G.beams.push({pts, t:0, life:.16}); t.zaps=.15;
+  } else if(def.id==="mortar"){
+    G.projectiles.push({kind:"shell", sx:t.x, sy:t.y, x:t.x, y:t.y,
+      tx:tgt.x, ty:tgt.y, d:0, sp:260, dmg:lv.dmg, splash:lv.splash, kindDmg:def.kind, life:3});
+  } else {
+    G.projectiles.push({kind:def.id==="cryo"?"shard":"bolt", x:t.x, y:t.y, tgt,
+      sp:def.id==="cryo"?330:430, dmg:lv.dmg, kindDmg:def.kind,
+      slow:lv.slow||0, slowT:lv.slowT||0, color:def.id==="cryo"?"#6fd8ff":"#35d0ba", life:2});
+  }
+  return true;
+}
+
+/* ----------------------------- projectiles -------------------------------- */
+function nearestEnemy(x,y,maxd){
+  let best=null,bd=maxd;
+  for(const e of G.enemies){ if(e.dead) continue;
+    const d=dist(x,y,e.x,e.y); if(d<bd){bd=d;best=e;} }
+  return best;
+}
+function explode(x,y,r,dmg,kindDmg){
+  G.fx.push({type:"boom", x, y, r, t:0, life:.35});
+  for(const e of G.enemies){
+    if(e.dead || e.def.flying) continue;
+    if(dist(x,y,e.x,e.y)<=r+e.def.r) applyDamage(e,dmg,kindDmg);
+  }
+}
+function updateProjectiles(dt){
+  for(const p of G.projectiles){
+    p.life-=dt;
+    if(p.kind==="shell"){
+      p.d+=p.sp*dt;
+      const seg=dist(p.sx,p.sy,p.tx,p.ty)||1, t=Math.min(1,p.d/seg);
+      p.x=p.sx+(p.tx-p.sx)*t; p.y=p.sy+(p.ty-p.sy)*t; p.h=Math.sin(Math.PI*t)*46;
+      if(t>=1){ explode(p.tx,p.ty,p.splash,p.dmg,p.kindDmg); p.life=0; }
+    } else {
+      if(p.tgt.dead || p.tgt.hp<=0){ const n=nearestEnemy(p.x,p.y,70); if(n) p.tgt=n; }
+      const tg=p.tgt;
+      if(tg.dead || tg.hp<=0){ p.life=0; continue; }
+      const dx=tg.x-p.x, dy=tg.y-p.y, d=Math.hypot(dx,dy)||1;
+      const step=p.sp*dt;
+      if(step>=d){ applyDamage(tg,p.dmg,p.kindDmg); if(p.slow) applySlow(tg,p.slow,p.slowT); p.life=0; }
+      else { p.x+=dx/d*step; p.y+=dy/d*step; }
+    }
+  }
+  G.projectiles=G.projectiles.filter(p=>p.life>0);
+}
+
+/* ------------------------------ game update -------------------------------- */
+function update(dt){
+  if(G.flash>0) G.flash-=dt;
+  for(const t of towers){
+    t.cd-=dt; if(t.zaps>0) t.zaps-=dt;
+    if(t.cd<=0 && G.waveActive){
+      const def=TOWERS[t.def_i], lv=def.lv[t.lvl];
+      if(fire(t,def,lv)) t.cd=1/lv.rate; else t.cd=.1;
+    }
+  }
+  if(G.waveActive){
+    G.waveClock+=dt; G.spawnT+=dt;
+    while(G.queue.length && G.queue[0].t<=G.spawnT) spawnEnemy(G.queue.shift().type);
+  }
+  for(const e of G.enemies){
+    if(e.slowT>0){ e.slowT-=dt; if(e.slowT<=0) e.slowF=0; }
+    e.wobble+=dt*7;
+    e.dist += e.sp*(1-e.slowF)*dt;
+    const p=pointAt(e.dist); e.x=p.x; e.y=p.y;
+    if(e.dist>=totalLen && !e.dead){
+      e.dead=true;
+      const lives=e.def.leakLives||1;
+      G.lives-=lives; G.stats.leakedN++; G.stats.leakedHP+=e.hp;
+      G.flash=.4; addText(W-70,H/2,"-"+lives+" ♥","#ff6b6b");
+      if(G.lives<=0){ G.lives=0; G.state="lost"; G.waveActive=false; showOverlay("lost"); renderAll(); return; }
+    }
+  }
+  G.enemies=G.enemies.filter(e=>!e.dead);
+  updateProjectiles(dt);
+  for(const b of G.beams) b.t+=dt;   G.beams=G.beams.filter(b=>b.t<b.life);
+  for(const f of G.fx) f.t+=dt;      G.fx=G.fx.filter(f=>f.t<f.life);
+  for(const tx of G.texts){ tx.t+=dt; tx.y-=28*dt; } G.texts=G.texts.filter(tx=>tx.t<tx.life);
+  if(G.waveActive && !G.queue.length && !G.enemies.length) waveComplete();
+  if(G.state==="ready" && G.autoTimer>0 && $("chkAuto").checked){
+    G.autoTimer-=dt; if(G.autoTimer<=0) startWave();
+  }
+}
+function addText(x,y,txt,color){ G.texts.push({x,y,txt,color,t:0,life:1}); }
+
+/* ------------------------------ drawing ----------------------------------- */
+function drawMap(){
+  // grass
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    ctx.fillStyle=(c+r)%2?"#182135":"#1a2438";
+    ctx.fillRect(c*CELL,r*CELL,CELL,CELL);
+  }
+  // road
+  for(const cell of pathCells){
+    ctx.fillStyle="#3c3350";
+    ctx.fillRect(cell.c*CELL,cell.r*CELL,CELL,CELL);
+    ctx.fillStyle="rgba(255,255,255,.04)";
+    ctx.fillRect(cell.c*CELL+3,cell.r*CELL+3,CELL-6,CELL-6);
+  }
+  // direction chevrons
+  ctx.strokeStyle="rgba(255,255,255,.16)"; ctx.lineWidth=2;
+  for(let i=1;i<pathCells.length-1;i+=2){
+    const a0=pathCells[i], b0=pathCells[i+1]||pathCells[i];
+    const p=center(a0.c,a0.r), q=center(b0.c,b0.r);
+    const ang=Math.atan2(q.y-p.y,q.x-p.x);
+    ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(ang);
+    ctx.beginPath(); ctx.moveTo(-4,-5); ctx.lineTo(3,0); ctx.lineTo(-4,5); ctx.stroke();
+    ctx.restore();
+  }
+  // rocks
+  for(const k of rocks){
+    const [c,r]=k.split(",").map(Number), p=center(c,r);
+    ctx.fillStyle="#4a5568";
+    ctx.beginPath(); ctx.arc(p.x-4,p.y+3,9,0,7); ctx.arc(p.x+6,p.y-2,7,0,7); ctx.fill();
+    ctx.fillStyle="#5b6b83"; ctx.beginPath(); ctx.arc(p.x+2,p.y-6,6,0,7); ctx.fill();
+  }
+  // spawn & base
+  const s=center(waypoints[0].c,waypoints[0].r), b=center(waypoints.at(-1).c,waypoints.at(-1).r);
+  ctx.fillStyle="#3ddc97"; ctx.beginPath(); ctx.arc(s.x-8,s.y,11,0,7); ctx.fill();
+  ctx.fillStyle="#0e1320"; ctx.beginPath(); ctx.arc(s.x-8,s.y,6,0,7); ctx.fill();
+  ctx.fillStyle="#ff6b6b";
+  ctx.fillRect(b.x-11,b.y-8,22,16);
+  ctx.beginPath(); ctx.moveTo(b.x-14,b.y-8); ctx.lineTo(b.x,b.y-18); ctx.lineTo(b.x+14,b.y-8); ctx.closePath(); ctx.fill();
+  ctx.fillStyle="#0e1320"; ctx.fillRect(b.x-3,b.y,6,8);
+}
+function drawRanges(){
+  const show=[];
+  if(G.sel) show.push({x:G.sel.x,y:G.sel.y,r:TOWERS[G.sel.def_i].lv[G.sel.lvl].rng,col:"#ffcf5c"});
+  if(G.shopSel>=0 && G.hover){
+    const lv=TOWERS[G.shopSel].lv[0];
+    const p=center(G.hover.c,G.hover.r);
+    show.push({x:p.x,y:p.y,r:lv.rng,col:canBuild(G.hover.c,G.hover.r)?"#3ddc97":"#ff6b6b"});
+  }
+  for(const s of show){
+    ctx.fillStyle=s.col+"18"; ctx.strokeStyle=s.col+"66"; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,7); ctx.fill(); ctx.stroke();
+  }
+}
+function drawTower(t){
+  const def=TOWERS[t.def_i], p={x:t.x,y:t.y};
+  ctx.fillStyle="#232e49"; ctx.strokeStyle="#33436c"; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.arc(p.x,p.y,15,0,7); ctx.fill(); ctx.stroke();
+  const col={dart:"#35d0ba",mortar:"#ff9e4a",cryo:"#6fd8ff",tesla:"#b48cff"}[def.id];
+  ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(t.angle);
+  ctx.fillStyle=col;
+  if(def.id==="dart"){ ctx.beginPath(); ctx.arc(0,0,8,0,7); ctx.fill(); ctx.fillRect(4,-2,12,4); }
+  if(def.id==="mortar"){ ctx.beginPath(); ctx.arc(0,0,9,0,7); ctx.fill(); ctx.fillStyle="#1b2233"; ctx.fillRect(2,-4,14,8); }
+  if(def.id==="cryo"){ ctx.rotate(Math.PI/4); ctx.fillRect(-7,-7,14,14); }
+  if(def.id==="tesla"){ ctx.rotate(Math.PI/4); ctx.fillRect(-7,-7,14,14); ctx.rotate(-Math.PI/4);
+    ctx.fillStyle=t.zaps>0?"#fff":"#e6dbff"; ctx.beginPath(); ctx.arc(0,0,4.5,0,7); ctx.fill(); }
+  ctx.restore();
+  for(let i=0;i<t.lvl;i++){ ctx.fillStyle="#ffcf5c"; ctx.fillRect(p.x-8+i*7,p.y+12,5,3); }
+}
+function drawEnemy(e){
+  const d=e.def;
+  const yoff=d.flying?-12+Math.sin(e.wobble)*3:0;
+  if(d.flying){ ctx.fillStyle="rgba(0,0,0,.35)";
+    ctx.beginPath(); ctx.ellipse(e.x,e.y+9,d.r*.8,3,0,0,7); ctx.fill(); }
+  const y=e.y+yoff, wob=d.flying?Math.sin(e.wobble)*4:0;
+  ctx.fillStyle=d.color;
+  ctx.beginPath();
+  if(d.type==="runner"){ ctx.moveTo(e.x+9,y); ctx.lineTo(e.x-7,y-6); ctx.lineTo(e.x-7,y+6); ctx.closePath(); ctx.fill(); }
+  else if(d.type==="brute"||d.type==="boss"){ ctx.fillRect(e.x-d.r,y-d.r,d.r*2,d.r*2);
+    ctx.strokeStyle="rgba(255,255,255,.55)"; ctx.lineWidth=2; ctx.strokeRect(e.x-d.r+2,y-d.r+2,d.r*2-4,4); }
+  else if(d.type==="bat"){ ctx.moveTo(e.x,y-8); ctx.lineTo(e.x+8+wob,y); ctx.lineTo(e.x,y+8); ctx.lineTo(e.x-8-wob,y); ctx.closePath(); ctx.fill(); }
+  else { ctx.arc(e.x,y,d.r,0,7); ctx.fill();
+    if(d.type==="shaman"){ ctx.strokeStyle="rgba(255,255,255,.6)"; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(e.x,y,d.r+3,e.wobble,e.wobble+4.5); ctx.stroke(); }
+    if(d.type==="boss"){ ctx.strokeStyle="#ffb3b3"; ctx.lineWidth=2;
+      for(let i=0;i<6;i++){ const a=i/6*Math.PI*2+e.wobble*.3;
+        ctx.beginPath(); ctx.moveTo(e.x+Math.cos(a)*(d.r-2),y+Math.sin(a)*(d.r-2));
+        ctx.lineTo(e.x+Math.cos(a)*(d.r+5),y+Math.sin(a)*(d.r+5)); ctx.stroke(); } } }
+  if(e.slowF>0){ ctx.fillStyle="rgba(111,216,255,.8)";
+    ctx.beginPath(); ctx.arc(e.x-7,y-d.r-6,2.5,0,7); ctx.arc(e.x+7,y-d.r-6,2.5,0,7); ctx.fill(); }
+  if(e.hp<e.maxHp){
+    const w=Math.max(20,d.r*2.4), f=clamp(e.hp/e.maxHp,0,1);
+    ctx.fillStyle="#0009"; ctx.fillRect(e.x-w/2,y-d.r-11,w,4);
+    ctx.fillStyle=f>.5?"#3ddc97":f>.25?"#ffe14d":"#ff6b6b";
+    ctx.fillRect(e.x-w/2,y-d.r-11,w*f,4);
+  }
+}
+function drawShots(){
+  for(const p of G.projectiles){
+    if(p.kind==="shell"){
+      ctx.fillStyle="rgba(0,0,0,.3)"; ctx.beginPath(); ctx.ellipse(p.x,p.y+4,5,2,0,0,7); ctx.fill();
+      ctx.fillStyle="#ffb066"; ctx.beginPath(); ctx.arc(p.x,p.y-p.h,5,0,7); ctx.fill();
+    } else {
+      ctx.fillStyle=p.color; ctx.beginPath(); ctx.arc(p.x,p.y,p.kind==="shard"?4:3,0,7); ctx.fill();
+    }
+  }
+  for(const b of G.beams){
+    ctx.strokeStyle="rgba(200,170,255,"+(1-b.t/b.life)+")"; ctx.lineWidth=2.5;
+    ctx.beginPath();
+    for(let i=0;i<b.pts.length-1;i++){
+      const a=b.pts[i], z=b.pts[i+1]; ctx.moveTo(a.x,a.y);
+      const n=4; let px=a.x,py=a.y;
+      for(let j=1;j<=n;j++){ const t=j/n, mx=a.x+(z.x-a.x)*t, my=a.y+(z.y-a.y)*t;
+        const jx=j<n?(Math.random()-.5)*12:0, jy=j<n?(Math.random()-.5)*12:0;
+        ctx.lineTo(mx+jx,my+jy); px=mx; py=my; }
+    }
+    ctx.stroke();
+  }
+  for(const f of G.fx){
+    const t=f.t/f.life;
+    if(f.type==="boom"){ ctx.strokeStyle="rgba(255,160,70,"+(1-t)+")"; ctx.lineWidth=3;
+      ctx.beginPath(); ctx.arc(f.x,f.y,f.r*t,0,7); ctx.stroke();
+      ctx.fillStyle="rgba(255,210,120,"+(.4*(1-t))+")"; ctx.beginPath(); ctx.arc(f.x,f.y,f.r*t*.8,0,7); ctx.fill(); }
+    if(f.type==="puff"){ ctx.strokeStyle=f.color+Math.round((1-t)*160).toString(16).padStart(2,"0");
+      ctx.lineWidth=2; ctx.beginPath(); ctx.arc(f.x,f.y,f.r+t*10,0,7); ctx.stroke(); }
+  }
+  for(const tx of G.texts){
+    ctx.fillStyle=tx.color; ctx.globalAlpha=1-tx.t/tx.life;
+    ctx.font="bold 12px system-ui"; ctx.textAlign="center"; ctx.fillText(tx.txt,tx.x,tx.y);
+    ctx.globalAlpha=1;
+  }
+}
+function drawHover(){
+  if(G.editor || !G.hover) return;
+  if(G.shopSel>=0){
+    const ok=canBuild(G.hover.c,G.hover.r);
+    ctx.fillStyle=ok?"rgba(61,220,151,.25)":"rgba(255,107,107,.25)";
+    ctx.fillRect(G.hover.c*CELL,G.hover.r*CELL,CELL,CELL);
+  } else if(!G.sel || G.sel.c!==G.hover.c||G.sel.r!==G.hover.r){
+    ctx.strokeStyle="rgba(255,255,255,.25)"; ctx.lineWidth=1.5;
+    ctx.strokeRect(G.hover.c*CELL+1,G.hover.r*CELL+1,CELL-2,CELL-2);
+  }
+  if(G.sel){ ctx.strokeStyle="#ffcf5c"; ctx.lineWidth=2;
+    ctx.strokeRect(G.sel.c*CELL+1,G.sel.r*CELL+1,CELL-2,CELL-2); }
+}
+function drawEditor(){
+  ctx.strokeStyle="rgba(255,255,255,.08)";
+  for(let c=0;c<=COLS;c++){ ctx.beginPath(); ctx.moveTo(c*CELL,0); ctx.lineTo(c*CELL,H); ctx.stroke(); }
+  for(let r=0;r<=ROWS;r++){ ctx.beginPath(); ctx.moveTo(0,r*CELL); ctx.lineTo(W,r*CELL); ctx.stroke(); }
+  waypoints.forEach((w,i)=>{
+    const p=center(w.c,w.r);
+    const col=i===0?"#3ddc97":i===waypoints.length-1?"#ff6b6b":"#6fa8ff";
+    ctx.fillStyle=col; ctx.beginPath(); ctx.arc(p.x,p.y,12,0,7); ctx.fill();
+    ctx.fillStyle="#0e1320"; ctx.font="bold 12px system-ui"; ctx.textAlign="center"; ctx.textBaseline="middle";
+    ctx.fillText(i===0?"S":i===waypoints.length-1?"B":""+i, p.x,p.y+1);
+  });
+  ctx.textBaseline="alphabetic";
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  drawMap();
+  if(G.state!=="editor") drawRanges();
+  for(const t of towers) drawTower(t);
+  for(const e of G.enemies) drawEnemy(e);
+  drawShots();
+  drawHover();
+  if(G.state==="editor") drawEditor();
+  if(G.flash>0){ ctx.fillStyle="rgba(255,60,60,"+(G.flash*.5)+")"; ctx.fillRect(0,0,W,H); }
+}
+
+/* ------------------------------ main loop --------------------------------- */
+let last=performance.now();
+function loop(now){
+  const raw=Math.min(.05,(now-last)/1000); last=now;
+  const active = !G.paused && (G.state==="wave"||G.state==="ready");
+  if(active){
+    G.autoTimerActive=true;
+    for(let i=0;i<G.speed;i++) update(raw);
+  } else if(G.state==="editor" && G.dragging>=0){ /* drag handled in events */ }
+  if(!G.paused && G.state==="editor"){ for(const b of G.beams) b.t+=1/60; G.beams=[]; }
+  draw();
+  renderLive();
+  requestAnimationFrame(loop);
+}
+
+/* ------------------------------ UI render --------------------------------- */
+const shopEl=$("shop");
+function renderShop(){
+  shopEl.innerHTML="";
+  TOWERS.forEach((d,i)=>{
+    const div=document.createElement("div");
+    div.className="shopCard"+(G.shopSel===i?" sel":"")+(G.gold<d.cost?" cant":"");
+    const dps=d.lv[0].dmg*d.lv[0].rate*(d.lv[0].chain?d.lv[0].chain*.8:1);
+    div.innerHTML=`<div class="ico ${d.id}"></div><div class="nm">${d.name}</div>
+      <div class="cost">${d.cost}g</div><div class="role">${d.note}</div>
+      <div class="role">~${Math.round(dps)} dps · ${d.kind}${d.air?" · AA":""}</div>`;
+    div.onclick=()=>{ if(G.state==="editor") return;
+      G.shopSel=G.shopSel===i?-1:i; G.sel=null; renderAll(); };
+    shopEl.appendChild(div);
+  });
+}
+function renderSel(){
+  const sec=$("selSec"), box=$("selBox");
+  if(!G.sel){ sec.classList.add("hide"); return; }
+  sec.classList.remove("hide");
+  const t=G.sel, def=TOWERS[t.def_i], lv=def.lv[t.lvl];
+  const nx=def.lv[t.lvl+1];
+  const dps=Math.round(lv.dmg*lv.rate*(lv.chain?lv.chain*.8:1));
+  box.innerHTML=
+    `<div class="row"><span>${def.name}</span><b>Lv ${t.lvl+1}/3</b></div>
+     <div class="row"><span>Damage (${def.kind})</span><b>${lv.dmg}${lv.chain?" ×"+lv.chain+" chain":""}${lv.splash?" splash "+lv.splash:""}</b></div>
+     <div class="row"><span>Fire rate</span><b>${lv.rate}/s</b></div>
+     <div class="row"><span>DPS</span><b>${dps}</b></div>
+     <div class="row"><span>Range</span><b>${lv.rng}</b></div>
+     ${lv.slow?`<div class="row"><span>Slow</span><b>${Math.round(lv.slow*100)}% for ${lv.slowT}s</b></div>`:""}
+     ${def.air?`<div class="row"><span>Targets</span><b>ground + air</b></div>`:""}`;
+  const bu=$("btnUpg"), bs=$("btnSell");
+  if(nx){ bu.disabled=G.gold<nx.up; bu.textContent=`Upgrade (${nx.up}g)`; bu.classList.remove("hide"); }
+  else { bu.disabled=true; bu.textContent="Max level"; bu.classList.add("hide"); }
+  bs.textContent=`Sell (+${sellValue(t)}g)`;
+}
+function renderWaveBtn(){
+  const b=$("btnWave");
+  if(G.state==="wave"){ b.textContent="Wave "+(G.wave+1)+" running…"; b.disabled=true; }
+  else if(G.state==="ready"){ b.textContent="Start Wave "+(G.wave+1); b.disabled=false; }
+  else { b.textContent=G.state==="editor"?"Editor mode":"Start Wave "+(G.wave+1); b.disabled=true; }
+}
+function renderNext(){
+  const el=$("nextComp"); el.innerHTML="";
+  const w=Math.min(TOTAL,G.wave+1);
+  if(G.wave>=TOTAL) return;
+  for(const gr of waveDef(w)){
+    const d=ENEMIES[gr.t];
+    const c=document.createElement("span"); c.className="chip";
+    c.innerHTML=`<i style="background:${d.color}"></i>${d.name} ×${gr.n}`;
+    el.appendChild(c);
+  }
+}
+function renderMeter(){
+  const lastM=G.meter.at(-1);
+  const h=$("meterHist"); h.innerHTML="";
+  for(const m of G.meter){ const d=document.createElement("div"); d.className="hdot";
+    d.style.background=m.score>=70?"#3ddc97":m.score>=45?"#ffe14d":"#ff6b6b";
+    d.title=`Wave ${m.w}: ${m.score} (${m.grade})`; h.appendChild(d); }
+  if(!lastM) return;
+  $("meterGrade").textContent=lastM.grade+" · "+lastM.score;
+  $("meterFill").style.width=lastM.score+"%";
+  $("meterMsg").textContent=lastM.msg;
+}
+function renderLive(){
+  $("goldV").textContent=Math.floor(G.gold);
+  $("livesV").textContent=G.lives;
+  $("waveV").textContent=G.wave+"/"+TOTAL;
+  for(const el of shopEl.children){
+    const i=[...shopEl.children].indexOf(el);
+    el.classList.toggle("cant", G.gold<TOWERS[i].cost);
+    el.classList.toggle("sel", G.shopSel===i);
+  }
+  renderWaveBtn();
+}
+function renderAll(){ renderShop(); renderSel(); renderWaveBtn(); renderNext(); renderMeter(); renderLive(); }
+
+/* ------------------------------ overlays ---------------------------------- */
+function showOverlay(kind){
+  const ov=$("overlay"), card=$("ovCard");
+  ov.classList.remove("hide");
+  if(kind==="intro"){
+    card.innerHTML=`<h2>GRIDLINE KEEP</h2>
+      <p>Build towers beside the road and survive <b>15 waves</b>.</p>
+      <p style="font-size:12px">Click a shop card, then a free grass tile to build.<br>
+      Click a tower to <b>upgrade</b> or <b>sell</b> it.<br>
+      Only the <span style="color:#b48cff">Tesla Coil</span> hits <b>flying</b> enemies.<br>
+      <span style="color:#ff9e4a">Brutes</span> halve physical · <span style="color:#6fd8ff">Shamans</span> resist magic ·
+      <span style="color:#ffd75e">Runners</span> are fast.<br>
+      Right-click / <span class="kbd">Esc</span> cancel · <span class="kbd">Space</span> pause.</p>
+      <p style="margin-top:10px"><button class="primary" id="ovBtn">Start Playing</button></p>`;
+    $("ovBtn").onclick=()=>{ ov.classList.add("hide"); if(G.state==="intro") G.state="ready"; renderAll(); };
+  }
+  if(kind==="won"||kind==="lost"){
+    const avg=G.meter.length?Math.round(G.meter.reduce((s,m)=>s+m.score,0)/G.meter.length):0;
+    card.innerHTML=`<h2 class="${kind==="won"?"win":"lose"}">${kind==="won"?"VICTORY":"DEFEAT"}</h2>
+      <p>${kind==="won"?"All 15 waves cleared. The Keep stands!":"The base has fallen on wave "+(G.wave+1)+"."}</p>
+      <div class="stats">
+        <div>Waves cleared: <b>${G.wave} / ${TOTAL}</b></div>
+        <div>Kills: <b>${G.kills}</b></div>
+        <div>Total gold earned: <b>${Math.round(G.goldEarned)}g</b></div>
+        <div>Towers standing: <b>${towers.length}</b></div>
+        <div>Avg balancing grade: <b>${avg>=85?"A":avg>=70?"B":avg>=55?"C":avg>=40?"D":"E"} (${avg}/100)</b></div>
+      </div><br>
+      <button class="primary" id="ovBtn">Play Again</button>`;
+    $("ovBtn").onclick=()=>{ ov.classList.add("hide"); resetRun("New run"); };
+  }
+}
+
+/* ------------------------------ input ------------------------------------- */
+function canvasPos(ev){
+  const r=cv.getBoundingClientRect();
+  return {x:(ev.clientX-r.left)*cv.width/r.width, y:(ev.clientY-r.top)*cv.height/r.height};
+}
+function cellAt(pos){ return {c:Math.floor(pos.x/CELL), r:Math.floor(pos.y/CELL)}; }
+cv.addEventListener("mousemove",ev=>{
+  const pos=canvasPos(ev);
+  G.hover=cellAt(pos);
+  if(G.state==="editor" && G.dragging>=0){
+    const {c,r}=G.hover;
+    if(c>=0&&c<COLS&&r>=0&&r<ROWS){
+      const w=waypoints[G.dragging];
+      if(w.c!==c||w.r!==r){ w.c=c; w.r=r; buildPath(); dragMoved=true; }
+    }
+  }
+});
+cv.addEventListener("mouseleave",()=>{ G.hover=null; G.dragging=-1; });
+cv.addEventListener("mousedown",ev=>{
+  if(ev.button!==0) return;
+  const pos=canvasPos(ev);
+  if(G.state==="editor"){
+    for(let i=0;i<waypoints.length;i++){
+      const p=center(waypoints[i].c,waypoints[i].r);
+      if(dist(pos.x,pos.y,p.x,p.y)<16){ G.dragging=i; return; }
+    }
+    const {c,r}=cellAt(pos);
+    if(c>=0&&c<COLS&&r>=0&&r<ROWS&&!pathSet.has(key(c,r))&&!towerAt(c,r)){
+      rocks.has(key(c,r))?rocks.delete(key(c,r)):rocks.add(key(c,r));
+      ensureRunReset();
+    }
+    return;
+  }
+  if(G.state==="intro"||G.state==="won"||G.state==="lost") return;
+  const {c,r}=cellAt(pos);
+  if(G.shopSel>=0){ placeTower(G.shopSel,c,r); return; }
+  G.sel=towerAt(c,r)||null;
+  renderAll();
+});
+window.addEventListener("mouseup",()=>{
+  if(G.dragging>=0){ G.dragging=-1; if(dragMoved){ dragMoved=false; ensureRunReset(); } }
+});
+cv.addEventListener("contextmenu",ev=>{ ev.preventDefault(); G.shopSel=-1; G.sel=null; renderAll(); });
+window.addEventListener("keydown",ev=>{
+  if(ev.key==="Escape"){ G.shopSel=-1; G.sel=null; renderAll(); }
+  if(ev.key===" "&&G.state!=="intro"){ ev.preventDefault(); togglePause(); }
+  if(ev.key==="u"||ev.key==="U") upgradeSel();
+  if(ev.key==="x"||ev.key==="X") sellSel();
+});
+
+/* ------------------------------ buttons ----------------------------------- */
+function togglePause(){
+  if(G.state==="intro"||G.state==="editor"||G.state==="won"||G.state==="lost") return;
+  G.paused=!G.paused;
+  $("btnPause").textContent=G.paused?"▶ Resume":"⏸ Pause";
+  $("btnPause").classList.toggle("active",G.paused);
+}
+$("btnPause").onclick=togglePause;
+$("btnSpeed").onclick=()=>{
+  G.speed=G.speed>=3?1:G.speed+1;
+  $("btnSpeed").textContent=G.speed+"×";
+};
+$("btnRestart").onclick=()=>{
+  $("overlay").classList.add("hide");
+  if(G.state==="editor") exitEditor();
+  resetRun("Run restarted");
+};
+$("btnWave").onclick=startWave;
+$("btnUpg").onclick=upgradeSel;
+$("btnSell").onclick=sellSel;
+
+/* ------------------------------ editor mode ------------------------------- */
+let runDirty=false, dragMoved=false;
+function ensureRunReset(){
+  if(G.state==="wave"||G.state==="ready"||runDirty){
+    const wasWave=G.state==="wave";
+    G.paused=false;
+    resetRun(wasWave?"Map changed — run reset":"Map updated");
+    runDirty=true;
+    G.state="editor";
+    G.autoTimer=0;
+  }
+}
+function enterEditor(){
+  if(G.state==="intro"){ $("overlay").classList.add("hide"); }
+  G.state="editor"; G.paused=false;
+  G.shopSel=-1; G.sel=null;
+  $("editorSec").classList.remove("hide");
+  $("btnEditor").classList.add("active");
+  resetRun("Editor: edit the map, then return to play");
+  renderAll();
+}
+function exitEditor(){
+  if(waypoints.length<2) return;
+  G.state="ready";
+  $("editorSec").classList.add("hide");
+  $("btnEditor").classList.remove("active");
+  runDirty=false;
+  renderAll(); toast("Map applied — good luck!");
+}
+$("btnEditor").onclick=()=>{ G.state==="editor"?exitEditor():enterEditor(); };
+$("btnAddTurn").onclick=()=>{
+  if(waypoints.length>=8){ toast("Max 6 turns"); return; }
+  const b=waypoints.at(-1), s=waypoints.at(-2);
+  waypoints.splice(waypoints.length-1,0,{c:clamp(s.c+Math.sign(b.c-s.c)||s.c+1,0,COLS-1), r:clamp(s.r+ (s.r!==b.r?0:1),0,ROWS-1)});
+  buildPath(); ensureRunReset();
+};
+$("btnDelTurn").onclick=()=>{
+  if(waypoints.length<=2){ toast("Need spawn + base"); return; }
+  waypoints.splice(waypoints.length-1,1); buildPath(); ensureRunReset();
+};
+$("btnMapReset").onclick=()=>{
+  waypoints=DEF_WAY.map(w=>({...w})); rocks=new Set(); buildPath(); ensureRunReset(); toast("Default map restored");
+};
+
+/* ------------------------------ boot -------------------------------------- */
+window.addEventListener("error",e=>{ window.__lastError=e.message; });
+waypoints=DEF_WAY.map(w=>({...w}));
+rocks=new Set();
+buildPath();
+G.stats=newStats();
+showOverlay("intro");
+renderAll();
+requestAnimationFrame(loop);
+
+/* debug hooks (harmless in play) */
+window.TD={G, towers, startWave, placeTower, upgradeSel, sellSel, computeMeter,
+  resetRun, enterEditor, exitEditor, waveComplete, ENEMIES, TOWERS, buildPath,
+  rocks, get pathCells(){return pathCells;},
+  debug:{ addGold:n=>G.gold+=n, setWave:n=>{G.wave=n; renderAll();},
+          hurtAll:n=>{for(const e of G.enemies) applyDamage(e,n,"phys");},
+          get rocks(){return [...rocks];} } };
+</script>
+</body>
+</html>

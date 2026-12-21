@@ -1,0 +1,1725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Local LLM Benchmark Arena — Live 50/50 Comparison Dashboard</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --bg-elev: #121722;
+    --bg-card: #161c29;
+    --bg-card-hover: #1c2436;
+    --border: #263147;
+    --border-bright: #3a4a6b;
+    --text: #e8eef9;
+    --text-dim: #8f9db8;
+    --text-muted: #5d6b85;
+    --accent-a: #38bdf8;
+    --accent-a-bg: rgba(56, 189, 248, 0.14);
+    --accent-b: #f59e0b;
+    --accent-b-bg: rgba(245, 158, 11, 0.14);
+    --green: #22c55e;
+    --green-bg: rgba(34, 197, 94, 0.13);
+    --red: #ef4444;
+    --red-bg: rgba(239, 68, 68, 0.14);
+    --purple: #a78bfa;
+    --radius: 12px;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(11, 14, 20, 0.92);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .header-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 20px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-logo {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #38bdf8, #818cf8);
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 15px;
+    color: #06101c;
+    box-shadow: 0 0 20px rgba(56, 189, 248, 0.25);
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .brand-sub {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .status-strip {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text);
+  }
+  .pill.running {
+    border-color: rgba(56, 189, 248, 0.45);
+    background: var(--accent-a-bg);
+    color: #bae6fd;
+  }
+  .pill.done {
+    border-color: rgba(34, 197, 94, 0.45);
+    background: var(--green-bg);
+    color: #bbf7d0;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--text-muted);
+  }
+  .dot.pulse {
+    background: var(--accent-a);
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7);
+    animation: pulse 1.6s infinite;
+  }
+  .dot.green { background: var(--green); }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7); }
+    70% { box-shadow: 0 0 0 8px rgba(56, 189, 248, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+  }
+
+  .progress-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 240px;
+  }
+  .progress-bar {
+    flex: 1;
+    height: 8px;
+    background: #1a2234;
+    border-radius: 999px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #38bdf8, #818cf8, #22c55e);
+    transition: width 0.4s ease;
+  }
+  .progress-text {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all 0.15s ease;
+  }
+  .btn:hover {
+    background: var(--bg-card-hover);
+    border-color: var(--border-bright);
+  }
+  .btn.primary {
+    background: linear-gradient(135deg, #0284c7, #2563eb);
+    border-color: #38bdf8;
+    color: #fff;
+  }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .btn.active-a {
+    background: var(--accent-a-bg);
+    border-color: var(--accent-a);
+    color: #e0f2fe;
+  }
+  .btn.active-b {
+    background: var(--accent-b-bg);
+    border-color: var(--accent-b);
+    color: #fef3c7;
+  }
+  .btn.small {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+
+  .tabs-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 20px 10px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 13px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+  }
+  .tab:hover {
+    background: var(--bg-elev);
+    color: var(--text);
+  }
+  .tab.active {
+    background: var(--bg-card);
+    border-color: var(--border-bright);
+    color: var(--text);
+    box-shadow: 0 2px 12px rgba(0,0,0,0.3);
+  }
+  .tab-count {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #1d2639;
+    color: var(--text-dim);
+  }
+  .tab-count.complete {
+    background: var(--green-bg);
+    color: #86efac;
+  }
+  .tab-count.active-run {
+    background: var(--accent-a-bg);
+    color: #7dd3fc;
+  }
+
+  main {
+    max-width: 1920px;
+    margin: 0 auto;
+    padding: 16px 20px 96px;
+  }
+
+  .prompt-panel {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 18px;
+    overflow: hidden;
+  }
+  .prompt-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .prompt-header:hover { background: rgba(255,255,255,0.02); }
+  .prompt-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .prompt-badge {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(129, 140, 248, 0.16);
+    color: #c7d2fe;
+    border: 1px solid rgba(129, 140, 248, 0.35);
+  }
+  .prompt-title {
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .prompt-path {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .prompt-body {
+    border-top: 1px solid var(--border);
+    padding: 14px 16px;
+    background: #0d111a;
+    max-height: 300px;
+    overflow-y: auto;
+    display: none;
+  }
+  .prompt-body.open { display: block; }
+  .prompt-body pre {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+    color: #cbd5e1;
+  }
+
+  .compare-hint {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+    padding: 9px 14px;
+    border-radius: 10px;
+    background: linear-gradient(90deg, rgba(56,189,248,0.08), rgba(245,158,11,0.08));
+    border: 1px solid rgba(56,189,248,0.22);
+    font-size: 12.5px;
+    color: #cbd5e1;
+  }
+  .compare-hint strong { color: #fff; }
+
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+    gap: 16px;
+  }
+  @media (max-width: 520px) {
+    .cards-grid { grid-template-columns: 1fr; }
+  }
+
+  .model-card {
+    background: var(--bg-card);
+    border: 2px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+    position: relative;
+  }
+  .model-card.clickable:hover {
+    border-color: var(--border-bright);
+    transform: translateY(-2px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38);
+  }
+  .model-card.selected-a {
+    border-color: var(--accent-a);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25), 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+  .model-card.selected-b {
+    border-color: var(--accent-b);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25), 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+
+  .card-head {
+    padding: 11px 13px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(11, 14, 20, 0.55);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .card-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .model-name {
+    font-size: 14px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .slot-badge {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 5px;
+    text-transform: uppercase;
+  }
+  .slot-badge.a { background: var(--accent-a); color: #051320; }
+  .slot-badge.b { background: var(--accent-b); color: #1c1002; }
+
+  .state-chip {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .state-chip.done { background: var(--green-bg); color: #86efac; border: 1px solid rgba(34,197,94,0.35); }
+  .state-chip.running { background: var(--accent-a-bg); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.4); }
+  .state-chip.queued { background: rgba(148,163,184,0.1); color: var(--text-dim); border: 1px solid var(--border); }
+  .state-chip.error { background: var(--red-bg); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+  .state-chip.warn { background: var(--accent-b-bg); color: #fcd34d; border: 1px solid rgba(245,158,11,0.4); }
+
+  .metrics-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  .metrics-row span b { color: var(--text); font-weight: 600; }
+
+  .card-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .preview-box {
+    position: relative;
+    width: 100%;
+    height: 360px;
+    background: #070a10;
+    overflow: hidden;
+  }
+  .preview-box iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+    background: #090d14;
+  }
+  .preview-click-shield {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    cursor: pointer;
+    background: linear-gradient(to top, rgba(6, 10, 18, 0.72) 0%, transparent 32%);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 12px 14px;
+    transition: background 0.15s ease;
+  }
+  .preview-click-shield:hover {
+    background: linear-gradient(to top, rgba(6, 10, 18, 0.85) 0%, rgba(56, 189, 248, 0.08) 100%);
+  }
+  .preview-click-shield.hidden { display: none; }
+  .shield-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    padding: 5px 10px;
+    border-radius: 7px;
+    backdrop-filter: blur(6px);
+  }
+
+  .placeholder {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
+    color: var(--text-dim);
+  }
+  .spinner {
+    width: 34px;
+    height: 34px;
+    border: 3px solid #243047;
+    border-top-color: var(--accent-a);
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .live-stream-box {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: #bae6fd;
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    padding: 8px 14px;
+    border-radius: 8px;
+  }
+  .err-box {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #fca5a5;
+    background: var(--red-bg);
+    border: 1px solid rgba(239,68,68,0.3);
+    padding: 10px 12px;
+    border-radius: 8px;
+    max-width: 90%;
+    max-height: 180px;
+    overflow: auto;
+    text-align: left;
+  }
+
+  .compare-dock {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 60;
+    background: rgba(15, 21, 34, 0.96);
+    border: 1px solid var(--accent-a);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(12px);
+    padding: 10px 16px;
+    border-radius: 14px;
+    display: none;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    max-width: 95vw;
+  }
+  .compare-dock.visible { display: flex; }
+
+  .split-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: #05070b;
+    display: none;
+    flex-direction: column;
+  }
+  .split-modal.open { display: flex; }
+
+  .split-topbar {
+    height: 48px;
+    background: #0f1420;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .split-side-ctrl {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+  .split-side-ctrl.right { justify-content: flex-end; }
+  .split-center-ctrl {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .model-select {
+    background: #172033;
+    color: var(--text);
+    border: 1px solid var(--border-bright);
+    border-radius: 7px;
+    padding: 5px 9px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    max-width: 240px;
+  }
+  .model-select.side-a { border-color: var(--accent-a); }
+  .model-select.side-b { border-color: var(--accent-b); }
+  .split-meta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .split-stage {
+    flex: 1;
+    display: flex;
+    width: 100%;
+    height: calc(100vh - 48px);
+    position: relative;
+    overflow: hidden;
+  }
+  .split-pane {
+    height: 100%;
+    position: relative;
+    min-width: 15%;
+    overflow: hidden;
+  }
+  .split-pane iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+    background: #090d14;
+  }
+  .split-divider {
+    width: 6px;
+    background: #1e293b;
+    border-left: 1px solid var(--accent-a);
+    border-right: 1px solid var(--accent-b);
+    cursor: col-resize;
+    flex-shrink: 0;
+    position: relative;
+    transition: background 0.15s;
+  }
+  .split-divider:hover, .split-divider.dragging {
+    background: #38bdf8;
+  }
+  .drag-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: none;
+    cursor: col-resize;
+  }
+  .drag-overlay.active { display: block; }
+
+  .matrix-wrap {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow-x: auto;
+  }
+  table.matrix {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  table.matrix th, table.matrix td {
+    padding: 11px 13px;
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid rgba(38,49,71,0.5);
+    text-align: left;
+    vertical-align: top;
+  }
+  table.matrix th {
+    background: #0f1420;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  table.matrix td.prompt-col {
+    font-weight: 700;
+    white-space: nowrap;
+    background: rgba(15,20,32,0.5);
+  }
+  .cell-link {
+    display: block;
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text);
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .cell-link:hover { border-color: var(--accent-a); }
+  .cell-sub {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 4px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-top">
+    <div class="brand">
+      <div class="brand-logo">50</div>
+      <div>
+        <h1>Local LLM Benchmark Arena</h1>
+        <div class="brand-sub" id="subtitleText">Isolated Hermes Sandbox (Zero Memory / Zero History) · MAX Thinking · 128K Context · 150 Turns · Click 2 cards for 50/50 Fullscreen</div>
+      </div>
+    </div>
+
+    <div class="status-strip">
+      <div class="pill" id="runStatusPill"><span class="dot" id="runDot"></span><span id="runStatusText">Loading status…</span></div>
+      <div class="pill" id="liveTpsPill" style="font-family:var(--font-mono); border-color:rgba(34,197,94,0.45); background:rgba(34,197,94,0.12); color:#86efac; display:none;">⚡ — tok/s</div>
+      <div class="progress-wrap">
+        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+        <div class="progress-text" id="progressText">0 / 35</div>
+      </div>
+      <div class="pill" id="etaPill" style="font-family:var(--font-mono)">ETA: —</div>
+      <button class="btn" id="autoRefreshBtn" onclick="toggleAutoRefresh()">Auto-Refresh: ON</button>
+      <button class="btn" onclick="fetchResults(true)">↻ Refresh</button>
+    </div>
+  </div>
+
+  <div class="tabs-bar" id="tabsBar"></div>
+</header>
+
+<main id="mainContent"></main>
+
+<div class="compare-dock" id="compareDock">
+  <span class="slot-badge a">Left (A)</span>
+  <strong id="dockModelA">—</strong>
+  <span style="color:var(--text-dim); font-size:12.5px;">Select a second model for 50/50 fullscreen comparison:</span>
+  <div id="dockQuickChoices" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+  <button class="btn small" onclick="clearCompareSelection()">✕ Cancel</button>
+</div>
+
+<div class="split-modal" id="splitModal">
+  <div class="split-topbar">
+    <div class="split-side-ctrl left">
+      <span class="slot-badge a">50% LEFT</span>
+      <select class="model-select side-a" id="splitSelectA" onchange="onSplitSelectChange('a', this.value)"></select>
+      <span class="split-meta" id="splitMetaA"></span>
+      <button class="btn small" onclick="reloadSplitFrame('a')" title="Reload left pane">↻</button>
+      <a class="btn small" id="splitOpenA" target="_blank" rel="noopener" title="Open left in new tab">↗</a>
+    </div>
+
+    <div class="split-center-ctrl">
+      <button class="btn small" onclick="swapSplitModels()" title="Swap left and right">⇄ Swap</button>
+      <button class="btn small" onclick="resetSplitRatio()" title="Snap to exact 50/50">50/50</button>
+      <button class="btn small primary" onclick="toggleBrowserFullscreen()" id="fsBtn" title="Browser fullscreen (key F)">⛶ Fullscreen</button>
+      <button class="btn small" onclick="closeSplitModal()" title="Close (Esc)">✕ Close</button>
+    </div>
+
+    <div class="split-side-ctrl right">
+      <a class="btn small" id="splitOpenB" target="_blank" rel="noopener" title="Open right in new tab">↗</a>
+      <button class="btn small" onclick="reloadSplitFrame('b')" title="Reload right pane">↻</button>
+      <span class="split-meta" id="splitMetaB"></span>
+      <select class="model-select side-b" id="splitSelectB" onchange="onSplitSelectChange('b', this.value)"></select>
+      <span class="slot-badge b">50% RIGHT</span>
+    </div>
+  </div>
+
+  <div class="split-stage" id="splitStage">
+    <div class="split-pane" id="splitPaneA" style="width: 50%;">
+      <iframe id="splitFrameA" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"></iframe>
+    </div>
+    <div class="split-divider" id="splitDivider" title="Drag to resize · Double-click for 50/50"></div>
+    <div class="split-pane" id="splitPaneB" style="width: 50%;">
+      <iframe id="splitFrameB" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"></iframe>
+    </div>
+    <div class="drag-overlay" id="dragOverlay"></div>
+  </div>
+</div>
+
+<script>
+let STATE = null;
+let LIVE_TELEM = null;
+let TOKEN_STATS = {};
+let VOXEL_STATS = {};
+let BLIND_SCORES = null;
+let ACTIVE_TAB = null;
+let AUTO_REFRESH = true;
+let PROMPT_OPEN = {};
+let PROMPT_TEXT_CACHE = {};
+let INTERACT_UNLOCKED = {};
+let MOUNTED_IFRAMES = {};
+let SELECT_A = null;
+let SPLIT_STATE = { open: false, promptId: null, modelA: null, modelB: null, ratio: 50 };
+
+const EN_PROMPT_LABELS = {
+  '01-tidehaven': {
+    tab_label: '1. Tidehaven 3D',
+    short_title: 'Tidehaven 3D',
+    title: 'Tidehaven — Interactive 3D Coastal Island Diorama (Three.js + WebGL)',
+  },
+  '02-japanese-estate': {
+    tab_label: '2. Japanese Estate',
+    short_title: 'Japanese Estate',
+    title: 'Floating Island — Ancient Japanese Minka Estate 3D Diorama',
+  },
+  '03-bienenstock': {
+    tab_label: '3. Beehive Sim',
+    short_title: 'Beehive Sim',
+    title: 'Interactive Beehive Simulation (Single-File Canvas 2D + Systems Logic)',
+  },
+  '04-skateboarding-cpp': {
+    tab_label: '4. Skateboarding C++',
+    short_title: 'Skateboarding C++',
+    title: 'Single-File C++ Skateboarding Game (90s California Boardwalk)',
+  },
+  '05-tower-defense': {
+    tab_label: '5. Tower Defense',
+    short_title: 'Tower Defense',
+    title: 'Tower Defense Game + Map Editor & Balance Meter (Single-File HTML)',
+  },
+  '07-voxel-lighthouse': {
+    tab_label: '7. Voxel Lighthouse',
+    short_title: 'Voxel Lighthouse',
+    title: 'Voxel-Art Lighthouse Island (Three.js 0.184.0 Single-File HTML)',
+  },
+  '08-nordsee-leuchtturm': {
+    tab_label: '8. North Sea Lighthouse',
+    short_title: 'North Sea Lighthouse',
+    title: 'North Sea Lighthouse at Sunset (Three.js + Custom GLSL Ocean Shader)',
+  },
+};
+
+function fmtSec(s) {
+  if (s == null || isNaN(s)) return '—';
+  if (s < 60) return `${s.toFixed(1)}s`;
+  const m = Math.floor(s / 60);
+  const r = Math.round(s % 60);
+  return `${m}m ${String(r).padStart(2, '0')}s`;
+}
+
+function fmtBytes(b) {
+  if (!b) return '—';
+  if (b < 1024) return `${b} B`;
+  return `${(b / 1024).toFixed(1)} KB`;
+}
+
+function fmtTokens(n) {
+  if (n == null || isNaN(n) || n <= 0) return '—';
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(Math.round(n));
+}
+
+function fmtTime(iso) {
+  if (!iso) return '—';
+  try {
+    const d = new Date(iso);
+    return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  } catch { return '—'; }
+}
+
+function esc(str) {
+  return String(str ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function getRun(promptId, modelId) {
+  return STATE?.runs?.[`${promptId}::${modelId}`] || { status: 'queued' };
+}
+
+function getModel(modelId) {
+  return STATE?.models?.find(m => m.id === modelId);
+}
+
+function getPrompt(promptId) {
+  return STATE?.prompts?.find(p => p.id === promptId);
+}
+
+function getPromptText(prompt) {
+  if (!prompt) return '';
+  if (PROMPT_TEXT_CACHE[prompt.id]) return PROMPT_TEXT_CACHE[prompt.id];
+  fetch(`prompts/${prompt.id}.txt?t=${Date.now()}`, { cache: 'no-store' })
+    .then(r => r.ok ? r.text() : null)
+    .then(txt => {
+      if (txt && txt.trim()) {
+        PROMPT_TEXT_CACHE[prompt.id] = txt.trim();
+        const pre = document.querySelector('#promptBody pre');
+        if (pre && ACTIVE_TAB === prompt.id) pre.textContent = PROMPT_TEXT_CACHE[prompt.id];
+      }
+    })
+    .catch(() => {});
+  return prompt.text || '';
+}
+
+function getTokenStat(promptId, modelId) {
+  const key = `${promptId}::${modelId}`;
+  const ts = TOKEN_STATS?.[key];
+  if (ts && ts.total_tokens > 0) return ts;
+  const r = getRun(promptId, modelId);
+  if (r?.total_tokens > 0) return r;
+  return null;
+}
+
+function translateStep(step) {
+  if (!step) return '';
+  if (step === 'Startet Hermes…') return 'Starting Hermes…';
+  if (step === 'Schreibt Code-Datei…') return 'Writing code…';
+  if (step === 'Browser-Test / Screenshot…') return 'Browser check / Screenshot…';
+  return step;
+}
+
+function getBlindScore(promptId, modelId) {
+  const rows = BLIND_SCORES?.prompts?.[promptId]?.rows || [];
+  return rows.find(x => x.model_id === modelId) || null;
+}
+
+function buildBlindTabHTML() {
+  if (!BLIND_SCORES || !BLIND_SCORES.summary) {
+    return `<div class="matrix-wrap"><p style="color:var(--text-dim);padding:16px">Loading double-blind evaluation data…</p></div>`;
+  }
+  const summaryRows = BLIND_SCORES.summary.map((s, i) => `
+    <tr>
+      <td style="font-weight:700;color:${i===0?'#fbbf24':i===1?'#cbd5e1':i===2?'#fb923c':'var(--text-dim)'}">#${i+1}</td>
+      <td style="font-weight:700">${esc(s.model_name)}</td>
+      <td style="font-family:var(--font-mono);font-weight:700;color:${i===0?'#38bdf8':'#e2e8f0'}">${s.avg_total.toFixed(1)} / 100</td>
+      <td style="font-family:var(--font-mono)">${s.total_points} / 700</td>
+      <td style="font-family:var(--font-mono)">${s.wins}× #1 · ${s.podiums}× Top-2</td>
+      <td style="font-family:var(--font-mono)">${s.min_score}–${s.max_score}</td>
+      <td style="font-family:var(--font-mono)">${s.avg_prompt.toFixed(1)} / 35</td>
+      <td style="font-family:var(--font-mono)">${s.avg_visual.toFixed(1)} / 30</td>
+      <td style="font-family:var(--font-mono)">${s.avg_code.toFixed(1)} / 20</td>
+      <td style="font-family:var(--font-mono)">${s.avg_stab.toFixed(1)} / 15</td>
+      <td style="font-family:var(--font-mono);color:#86efac">${s.avg_tps.toFixed(1)} t/s</td>
+      <td style="font-family:var(--font-mono)">${(s.total_tokens/1e6).toFixed(2)}M</td>
+    </tr>
+  `).join('');
+
+  const promptOrder = ['01-tidehaven','02-japanese-estate','03-bienenstock','04-skateboarding-cpp','05-tower-defense','07-voxel-lighthouse','08-nordsee-leuchtturm'];
+  const promptCards = promptOrder.map(pid => {
+    const pd = BLIND_SCORES.prompts?.[pid];
+    if (!pd) return '';
+    const pObj = getPrompt(pid);
+    const label = pObj?.tab_label || pid;
+    const rowsHtml = pd.rows.map(r => {
+      const errHtml = (r.errors_found && r.errors_found.length)
+        ? `<div style="margin-top:4px;font-size:12px;color:#fca5a5"><strong>Root-cause defects:</strong> ${r.errors_found.map(e => esc(e)).join(' · ')}</div>`
+        : `<div style="margin-top:4px;font-size:12px;color:#86efac">No critical defects found.</div>`;
+      return `
+        <div style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#0d111a;margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div>
+              <span style="font-family:var(--font-mono);font-weight:700;color:${r.rank===1?'#fbbf24':'var(--text-dim)'}">#${r.rank}</span>
+              <strong style="margin-left:6px">${esc(r.model_name)}</strong>
+              <span style="margin-left:6px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">(${esc(r.candidate)})</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-family:var(--font-mono);font-size:12px;">
+              <span style="padding:2px 8px;border-radius:999px;background:${r.total>=85?'rgba(34,197,94,0.18)':r.total>=65?'rgba(56,189,248,0.16)':'rgba(239,68,68,0.18)'};color:${r.total>=85?'#86efac':r.total>=65?'#7dd3fc':'#fca5a5'};font-weight:700">${r.total}/100</span>
+              <span style="color:var(--text-dim)">P:${r.prompt_fulfillment}/35 · V:${r.visual_design}/30 · C:${r.code_quality}/20 · S:${r.stability_runtime}/15</span>
+            </div>
+          </div>
+          <div style="margin-top:6px;font-size:13px;color:#cbd5e1;line-height:1.45">${esc(r.summary_en)}</div>
+          ${errHtml}
+        </div>
+      `;
+    }).join('');
+    return `
+      <section class="prompt-panel" style="padding:16px;margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <span class="prompt-badge">${esc(label)}</span>
+            <strong style="margin-left:8px;font-size:15px">${esc(pd.title)}</strong>
+          </div>
+          <button class="btn small primary" onclick="switchTab('${pid}')">Inspect Live Previews & 50/50 Split →</button>
+        </div>
+        <p style="margin:0 0 12px;font-size:13px;color:var(--text-dim)">${esc(pd.takeaway_en || '')}</p>
+        ${rowsHtml}
+      </section>
+    `;
+  }).join('');
+
+  return `
+    <section class="prompt-panel" style="padding:18px;margin-bottom:18px;">
+      <h2 style="margin:0 0 6px;font-size:18px;">🏆 Final 35/35 Double-Blind Benchmark Evaluation</h2>
+      <p style="margin:0 0 14px;font-size:13px;color:var(--text-dim);line-height:1.5;">
+        All 35 deliverables (5 local LLMs × 7 complex prompts, run in isolated zero-memory Hermes sandboxes on RTX 5080 16GB + Ryzen 7 9800X3D) were cryptographically randomized per prompt as <code>Candidate_A..E</code>, rendered in headless Chromium + compiled with <code>g++</code>, and scored by <strong>7 independent zero-context judges</strong> on a strict 100-point rubric (Prompt 35 · Visual 30 · Code 20 · Stability 15) before mechanical unblinding. Click any prompt tab above to test and compare all 5 live apps side-by-side in 50/50 fullscreen!
+      </p>
+      <div style="overflow-x:auto;">
+        <table class="matrix-table">
+          <thead>
+            <tr>
+              <th>Rank</th><th>Model</th><th>Avg Score</th><th>Total</th><th>Wins / Top-2</th><th>Min–Max</th>
+              <th>Prompt</th><th>Visual</th><th>Code</th><th>Stability</th><th>Avg Speed</th><th>Total Tokens</th>
+            </tr>
+          </thead>
+          <tbody>${summaryRows}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;margin-bottom:20px;">
+      <div class="prompt-panel" style="padding:12px;">
+        <a href="charts/01_overall_leaderboard.png" target="_blank" rel="noopener"><img src="charts/01_overall_leaderboard.png" alt="Overall Double-Blind Leaderboard" style="width:100%;border-radius:8px;display:block;"></a>
+      </div>
+      <div class="prompt-panel" style="padding:12px;">
+        <a href="charts/02_prompt_heatmap.png" target="_blank" rel="noopener"><img src="charts/02_prompt_heatmap.png" alt="Per-Prompt Score Matrix & Failures" style="width:100%;border-radius:8px;display:block;"></a>
+      </div>
+      <div class="prompt-panel" style="padding:12px;grid-column:1 / -1;">
+        <a href="charts/03_speed_efficiency_vs_quality.png" target="_blank" rel="noopener"><img src="charts/03_speed_efficiency_vs_quality.png" alt="Hardware Speed, Token Spend & Quality" style="width:100%;max-width:1100px;margin:0 auto;border-radius:8px;display:block;"></a>
+      </div>
+    </section>
+
+    <h3 style="margin:6px 0 12px;font-size:16px;">Per-Prompt Double-Blind Breakdown & Exact Bug Root Causes</h3>
+    ${promptCards}
+  `;
+}
+
+async function fetchResults(manual = false) {
+  try {
+    const [resp, tResp, tokResp, voxResp, blindResp] = await Promise.all([
+      fetch(`results.json?t=${Date.now()}`, { cache: 'no-store' }),
+      fetch(`live_telemetry.json?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null),
+      fetch(`token_stats.json?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null),
+      fetch(`voxel_stats.json?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null),
+      fetch(`blind_scores.json?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null),
+    ]);
+    if (tResp && tResp.ok) {
+      LIVE_TELEM = await tResp.json().catch(() => null);
+    }
+    if (tokResp && tokResp.ok) {
+      TOKEN_STATS = await tokResp.json().catch(() => ({})) || {};
+    }
+    if (voxResp && voxResp.ok) {
+      VOXEL_STATS = await voxResp.json().catch(() => ({})) || {};
+    }
+    if (blindResp && blindResp.ok) {
+      BLIND_SCORES = await blindResp.json().catch(() => null);
+    }
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+
+    if (Array.isArray(data.prompts)) {
+      if (!data.prompts.some(p => p.id === '08-nordsee-leuchtturm')) {
+        data.prompts.push({
+          id: '08-nordsee-leuchtturm',
+          badge: 'Prompt 8',
+          tab_label: '8. North Sea Lighthouse',
+          short_title: 'North Sea Lighthouse',
+          title: 'North Sea Lighthouse at Sunset (Three.js + Custom GLSL Ocean Shader)',
+          folder: '08-nordsee-leuchtturm',
+          kind: 'html',
+          text: 'Create a single, immediately runnable HTML file (Three.js via CDN only, no build step, no external image or 3D files) showing an interactive 3D scene of a red-and-white striped North Sea lighthouse on a small rocky island at sunset. The scene must include: (1) an animated ocean with a custom GLSL wave shader and visible light reflections on the water, (2) the lighthouse with a rotating visible light beam and a small keeper cottage with warmly glowing windows, (3) a small wooden pier with a bobbing fishing boat and at least three circling seagulls, (4) free camera controls (orbit and zoom via mouse) plus a small elegant corner control panel with sliders for wave intensity and time of day (afternoon, sunset, stormy night) and a button to hide the UI.'
+        });
+      }
+      for (const p of data.prompts) {
+        const en = EN_PROMPT_LABELS[p.id];
+        if (en) {
+          p.tab_label = en.tab_label;
+          p.short_title = en.short_title;
+          p.title = en.title;
+        }
+      }
+    }
+
+    const firstLoad = !STATE;
+    STATE = data;
+    if (STATE.status === 'completed' && AUTO_REFRESH) {
+      AUTO_REFRESH = false;
+      const btn = document.getElementById('autoRefreshBtn');
+      if (btn) btn.textContent = 'Auto-Refresh: OFF';
+    }
+    if (firstLoad && !ACTIVE_TAB) {
+      ACTIVE_TAB = BLIND_SCORES ? 'blind' : (STATE.prompts?.[0]?.id || 'matrix');
+    }
+    renderHeader();
+    renderTabs();
+    renderMain();
+    updateCompareDock();
+    if (SPLIT_STATE.open) updateSplitMeta();
+  } catch (err) {
+    document.getElementById('runStatusText').textContent = 'Waiting for results.json…';
+  }
+}
+
+function renderHeader() {
+  if (!STATE) return;
+  const total = (STATE.models?.length || 0) * (STATE.prompts?.length || 0);
+  let done = 0, errors = 0, runningRun = null;
+  for (const r of Object.values(STATE.runs || {})) {
+    if (r.status === 'done') done++;
+    else if (r.status === 'error') { done++; errors++; }
+    else if (r.status === 'running') runningRun = r;
+  }
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  document.getElementById('progressFill').style.width = `${pct}%`;
+  document.getElementById('progressText').textContent = `${done} / ${total}` + (errors ? ` (${errors} err)` : '');
+
+  const pill = document.getElementById('runStatusPill');
+  const dot = document.getElementById('runDot');
+  const txt = document.getElementById('runStatusText');
+  const etaPill = document.getElementById('etaPill');
+  const tpsPill = document.getElementById('liveTpsPill');
+
+  if (LIVE_TELEM && LIVE_TELEM.ok && LIVE_TELEM.tok_s != null) {
+    tpsPill.style.display = 'inline-flex';
+    tpsPill.style.borderColor = 'rgba(34,197,94,0.45)';
+    tpsPill.style.background = 'rgba(34,197,94,0.12)';
+    tpsPill.style.color = '#86efac';
+    const ph = LIVE_TELEM.phase ? ` · ${LIVE_TELEM.phase}` : '';
+    const gen = LIVE_TELEM.generated != null ? ` · ${LIVE_TELEM.generated} tok` : '';
+    tpsPill.textContent = `⚡ ${Number(LIVE_TELEM.tok_s).toFixed(1)} tok/s${ph}${gen}`;
+  } else if (LIVE_TELEM && LIVE_TELEM.ok && LIVE_TELEM.busy) {
+    tpsPill.style.display = 'inline-flex';
+    tpsPill.style.borderColor = 'rgba(56,189,248,0.45)';
+    tpsPill.style.background = 'rgba(56,189,248,0.12)';
+    tpsPill.style.color = '#7dd3fc';
+    const lastPart = LIVE_TELEM.last_tok_s != null ? ` · last turn ${Number(LIVE_TELEM.last_tok_s).toFixed(1)} t/s` : '';
+    tpsPill.textContent = `⚡ ${LIVE_TELEM.phase || 'Prefill'}…${lastPart}`;
+  } else if (runningRun) {
+    tpsPill.style.display = 'inline-flex';
+    tpsPill.style.borderColor = 'rgba(245,158,11,0.4)';
+    tpsPill.style.background = 'rgba(245,158,11,0.10)';
+    tpsPill.style.color = '#fcd34d';
+    const rts = getTokenStat(runningRun.prompt_id, runningRun.model_id);
+    const lastStr = LIVE_TELEM?.last_tok_s != null
+      ? `last turn ${Number(LIVE_TELEM.last_tok_s).toFixed(1)} t/s`
+      : (rts?.avg_tps ? `avg ${Number(rts.avg_tps).toFixed(1)} t/s` : 'waiting for GPU');
+    tpsPill.textContent = `🛠 Tool active · ${lastStr}`;
+  } else {
+    tpsPill.style.display = 'none';
+  }
+
+  if (STATE.status === 'completed') {
+    pill.className = 'pill done';
+    dot.className = 'dot green';
+    txt.textContent = `All benchmarks completed (${fmtSec(STATE.elapsed_sec)})`;
+    etaPill.textContent = `Finished at ${fmtTime(STATE.finished_at)}`;
+  } else if (runningRun) {
+    pill.className = 'pill running';
+    dot.className = 'dot pulse';
+    const mName = getModel(runningRun.model_id)?.short_name || runningRun.model_id;
+    const pName = getPrompt(runningRun.prompt_id)?.short_title || runningRun.prompt_id;
+    const liveSteps = runningRun.live_tool_calls ? ` · ${runningRun.live_tool_calls} tools` : '';
+    const liveElap = runningRun.live_elapsed_sec ? ` · ${fmtSec(runningRun.live_elapsed_sec)}` : '';
+    const phase = runningRun.phase === 'loading' ? ' (loading model…)' : '';
+    txt.textContent = `Hermes active: ${mName} → ${pName}${phase}${liveSteps}${liveElap}`;
+    if (STATE.eta_iso) {
+      const remMin = Math.max(1, Math.round((STATE.eta_remaining_sec || 0) / 60));
+      etaPill.textContent = `ETA: ~${fmtTime(STATE.eta_iso)} (~${remMin}m)`;
+    } else {
+      etaPill.textContent = 'ETA: calculating…';
+    }
+  } else if (STATE.status === 'paused') {
+    pill.className = 'pill';
+    dot.className = 'dot';
+    txt.textContent = 'Paused — ready to resume';
+    etaPill.textContent = 'ETA: paused';
+  } else if (STATE.current_action) {
+    pill.className = 'pill running';
+    dot.className = 'dot pulse';
+    txt.textContent = STATE.current_action;
+    if (STATE.eta_iso) {
+      const remMin = Math.max(1, Math.round((STATE.eta_remaining_sec || 0) / 60));
+      etaPill.textContent = `ETA: ~${fmtTime(STATE.eta_iso)} (~${remMin}m)`;
+    }
+  } else {
+    pill.className = 'pill';
+    dot.className = 'dot';
+    txt.textContent = 'Ready';
+  }
+}
+
+function renderTabs() {
+  if (!STATE) return;
+  const bar = document.getElementById('tabsBar');
+  const modelsCount = STATE.models.length;
+  let html = '';
+
+  if (BLIND_SCORES) {
+    const bActive = ACTIVE_TAB === 'blind' ? 'active' : '';
+    html += `<button class="tab ${bActive}" onclick="switchTab('blind')" style="border-color:rgba(251,191,36,0.4)">
+      <span>🏆 Blind Ranking & Charts</span>
+    </button>`;
+  }
+
+  for (const p of STATE.prompts) {
+    let pDone = 0, pRunning = false;
+    for (const m of STATE.models) {
+      const r = getRun(p.id, m.id);
+      if (r.status === 'done' || r.status === 'error') pDone++;
+      if (r.status === 'running') pRunning = true;
+    }
+    const cls = pDone === modelsCount ? 'complete' : (pRunning ? 'active-run' : '');
+    const active = ACTIVE_TAB === p.id ? 'active' : '';
+    html += `<button class="tab ${active}" onclick="switchTab('${p.id}')">
+      <span>${esc(p.tab_label)}</span>
+      <span class="tab-count ${cls}">${pDone}/${modelsCount}</span>
+    </button>`;
+  }
+
+  const mActive = ACTIVE_TAB === 'matrix' ? 'active' : '';
+  html += `<button class="tab ${mActive}" onclick="switchTab('matrix')">
+    <span>Overview / Matrix</span>
+  </button>`;
+
+  bar.innerHTML = html;
+}
+
+function switchTab(tabId) {
+  if (ACTIVE_TAB === tabId) return;
+  ACTIVE_TAB = tabId;
+  SELECT_A = null;
+  MOUNTED_IFRAMES = {};
+  renderTabs();
+  renderMain(true);
+  updateCompareDock();
+}
+
+function renderMain(forceRebuild = false) {
+  if (!STATE || !ACTIVE_TAB) return;
+  const main = document.getElementById('mainContent');
+
+  if (ACTIVE_TAB === 'blind') {
+    MOUNTED_IFRAMES = {};
+    main.setAttribute('data-rendered-tab', 'blind');
+    main.innerHTML = buildBlindTabHTML();
+    return;
+  }
+
+  if (ACTIVE_TAB === 'matrix') {
+    MOUNTED_IFRAMES = {};
+    main.setAttribute('data-rendered-tab', 'matrix');
+    main.innerHTML = buildMatrixHTML();
+    return;
+  }
+
+  const prompt = getPrompt(ACTIVE_TAB);
+  if (!prompt) return;
+
+  const existingPromptAttr = main.getAttribute('data-rendered-tab');
+  if (forceRebuild || existingPromptAttr !== prompt.id) {
+    MOUNTED_IFRAMES = {};
+    main.setAttribute('data-rendered-tab', prompt.id);
+    const isOpen = !!PROMPT_OPEN[prompt.id];
+    main.innerHTML = `
+      <section class="prompt-panel">
+        <div class="prompt-header" onclick="togglePromptBox('${prompt.id}')">
+          <div class="prompt-title-row">
+            <span class="prompt-badge">${esc(prompt.badge)}</span>
+            <span class="prompt-title">${esc(prompt.title)}</span>
+            <span class="prompt-path">Folder: ./${esc(prompt.folder)}/</span>
+            <span class="state-chip done" id="promptTotalTokensChip" style="display:none"></span>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <button class="btn small" onclick="event.stopPropagation(); copyPrompt('${prompt.id}')">Copy Prompt</button>
+            <span style="font-size:12px; color:var(--text-dim)" id="promptToggleLbl">${isOpen ? '▲ Collapse' : '▼ Show full prompt'}</span>
+          </div>
+        </div>
+        <div class="prompt-body ${isOpen ? 'open' : ''}" id="promptBody">
+          <pre>${esc(getPromptText(prompt))}</pre>
+        </div>
+      </section>
+
+      <div class="compare-hint">
+        <div>
+          <strong>50/50 Fullscreen Comparison:</strong> Click any <strong>2 completed model previews</strong> to open them side-by-side at 50/50 fullscreen. Or click <em>▶ Interact</em> to test directly inside a card.
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;" id="quickCompareTop"></div>
+      </div>
+
+      <section class="cards-grid" id="cardsGrid">
+        ${STATE.models.map(m => `
+          <article class="model-card" id="card-${m.id}" data-model="${m.id}">
+            <div class="card-head">
+              <div class="card-head-row">
+                <div class="model-name" id="mname-${m.id}">${esc(m.name)}</div>
+                <span class="state-chip queued" id="chip-${m.id}">Queued</span>
+              </div>
+              <div class="metrics-row" id="metrics-${m.id}"></div>
+              <div class="card-actions" id="actions-${m.id}"></div>
+            </div>
+            <div class="preview-box" id="preview-${m.id}"></div>
+          </article>
+        `).join('')}
+      </section>
+    `;
+  }
+
+  const finishedModels = [];
+  for (const m of STATE.models) {
+    const r = getRun(prompt.id, m.id);
+    const key = `${prompt.id}::${m.id}`;
+    const card = document.getElementById(`card-${m.id}`);
+    const nameEl = document.getElementById(`mname-${m.id}`);
+    const chipEl = document.getElementById(`chip-${m.id}`);
+    const metricsEl = document.getElementById(`metrics-${m.id}`);
+    const actionsEl = document.getElementById(`actions-${m.id}`);
+    const previewEl = document.getElementById(`preview-${m.id}`);
+    if (!card) continue;
+
+    const isDone = r.status === 'done' && r.html_rel;
+    if (isDone) finishedModels.push(m);
+
+    card.className = 'model-card' +
+      (isDone ? ' clickable' : '') +
+      (SELECT_A === m.id ? ' selected-a' : '');
+
+    nameEl.innerHTML = `${SELECT_A === m.id ? '<span class="slot-badge a">A · Left</span>' : ''}<span>${esc(m.name)}</span>`;
+
+    const bscore = getBlindScore(prompt.id, m.id);
+    if (r.status === 'done') {
+      if (bscore) {
+        chipEl.className = bscore.total >= 80 ? 'state-chip done' : (bscore.total >= 60 ? 'state-chip running' : 'state-chip error');
+        chipEl.textContent = `${bscore.rank === 1 ? '🏆 ' : ''}${bscore.total}/100 (#${bscore.rank})`;
+        chipEl.title = `Double-Blind Score: Prompt ${bscore.prompt_fulfillment}/35 · Visual ${bscore.visual_design}/30 · Code ${bscore.code_quality}/20 · Stability ${bscore.stability_runtime}/15`;
+      } else if (r.truncated) {
+        chipEl.className = 'state-chip warn';
+        chipEl.textContent = 'Done (truncated)';
+      } else if (r.cpp_compile === 'ok') {
+        chipEl.className = 'state-chip done';
+        chipEl.textContent = 'Done · g++ OK';
+      } else if (r.cpp_compile === 'fail') {
+        chipEl.className = 'state-chip warn';
+        chipEl.textContent = 'Done · g++ Err';
+      } else {
+        chipEl.className = 'state-chip done';
+        chipEl.textContent = 'Done';
+      }
+    } else if (r.status === 'running') {
+      chipEl.className = 'state-chip running';
+      chipEl.textContent = r.phase === 'loading' ? 'Loading model…' : 'Generating…';
+    } else if (r.status === 'error') {
+      chipEl.className = 'state-chip error';
+      chipEl.textContent = 'Failed';
+    } else {
+      chipEl.className = 'state-chip queued';
+      chipEl.textContent = 'Queued';
+    }
+
+    const tstat = getTokenStat(prompt.id, m.id);
+    const vstat = VOXEL_STATS?.[`${prompt.id}::${m.id}`];
+    if (r.status === 'done') {
+      const tokTip = tstat
+        ? `Total: ${tstat.total_tokens.toLocaleString('en-US')} tokens | Input: ${tstat.input_tokens.toLocaleString('en-US')} | Output: ${tstat.output_tokens.toLocaleString('en-US')} | Reasoning: ${(tstat.reasoning_tokens||0).toLocaleString('en-US')} | KV Cache: ${(tstat.cache_read_tokens||0).toLocaleString('en-US')} | API Calls: ${tstat.api_calls||0}`
+        : '';
+      const voxTip = vstat && vstat.voxels > 0
+        ? `Rendered 3D Voxels (Main Pass): ${vstat.voxels.toLocaleString('en-US')} | Instanced Boxes: ${(vstat.box_instances||0).toLocaleString('en-US')} | Single Boxes: ${vstat.single_boxes||0} | Triangles: ${(vstat.triangles||0).toLocaleString('en-US')} | Draw Calls: ${vstat.draw_calls||0}` + (vstat.dom_voxels ? ` | In-App HUD: ${vstat.dom_voxels.toLocaleString('en-US')}` : '')
+        : '';
+      const parts = [
+        `<span>Time: <b>${fmtSec(r.duration_sec)}</b></span>`,
+        tstat?.avg_tps ? `<span title="Average speed (${tstat.avg_tps_source === 'effective' ? 'effective incl. tools' : 'decode avg'})" style="color:#86efac">Avg <b style="color:#bbf7d0">${Number(tstat.avg_tps).toFixed(1)} t/s</b></span>` : '',
+        (vstat && vstat.voxels > 0) ? `<span title="${esc(voxTip)}" style="color:#67e8f9">Voxels: <b style="color:#a5f3fc">${vstat.voxels.toLocaleString('en-US')}</b></span>` : '',
+        tstat ? `<span title="${esc(tokTip)}" style="color:#c4b5fd">Tokens: <b style="color:#e9d5ff">${fmtTokens(tstat.total_tokens)}</b> <span style="opacity:.75">(In ${fmtTokens(tstat.input_tokens)} · Out ${fmtTokens(tstat.output_tokens)})</span></span>` : '',
+        r.tool_calls != null ? `<span>Tools: <b>${r.tool_calls}</b></span>` : '',
+        r.html_bytes ? `<span>Size: <b>${fmtBytes(r.html_bytes)}</b></span>` : '',
+      ].filter(Boolean);
+      metricsEl.innerHTML = parts.join('');
+    } else if (r.status === 'running') {
+      const tpsVal = (LIVE_TELEM && LIVE_TELEM.ok && LIVE_TELEM.tok_s != null) ? Number(LIVE_TELEM.tok_s).toFixed(1) : null;
+      const genVal = (LIVE_TELEM && LIVE_TELEM.ok && LIVE_TELEM.generated != null) ? LIVE_TELEM.generated : null;
+      const phVal = (LIVE_TELEM && LIVE_TELEM.ok && LIVE_TELEM.phase) ? LIVE_TELEM.phase : null;
+      metricsEl.innerHTML = `
+        <span>Elapsed: <b>${fmtSec(r.live_elapsed_sec)}</b></span>
+        ${tpsVal ? `<span style="color:#86efac">⚡ <b style="color:#86efac">${tpsVal} tok/s</b></span>` : ''}
+        ${tstat?.avg_tps ? `<span style="color:#86efac">Avg <b style="color:#bbf7d0">${Number(tstat.avg_tps).toFixed(1)} t/s</b></span>` : ''}
+        ${tstat ? `<span style="color:#c4b5fd">Used: <b style="color:#e9d5ff">${fmtTokens(tstat.total_tokens)} tok</b></span>` : ''}
+        ${genVal != null ? `<span>Turn: <b>${genVal} tok</b></span>` : ''}
+        ${phVal ? `<span>Phase: <b>${esc(phVal)}</b></span>` : ''}
+        ${r.live_tool_calls != null ? `<span>Tools: <b>${r.live_tool_calls}</b></span>` : ''}
+      `;
+    } else {
+      metricsEl.innerHTML = `<span>Engine: <b>${esc(m.engine_label)}</b></span>`;
+    }
+
+    if (isDone) {
+      const unlocked = !!INTERACT_UNLOCKED[key];
+      const isSelA = SELECT_A === m.id;
+      actionsEl.innerHTML = `
+        <button class="btn small ${isSelA ? 'active-a' : 'primary'}" onclick="onSelectForCompare('${prompt.id}', '${m.id}')">
+          ${isSelA ? '✓ Selected Left (A)' : (SELECT_A ? '◫ Open Right (50/50)' : '◫ 50/50 Compare')}
+        </button>
+        <button class="btn small ${unlocked ? 'active-b' : ''}" onclick="toggleInteract('${prompt.id}', '${m.id}')">
+          ${unlocked ? '🔒 Compare Click' : '▶ Interact'}
+        </button>
+        <button class="btn small" onclick="reloadCardIframe('${prompt.id}', '${m.id}')" title="Reload preview">↻</button>
+        <a class="btn small" href="${esc(r.html_rel)}" target="_blank" rel="noopener" title="Open standalone HTML">↗ HTML</a>
+        ${r.cpp_rel ? `<a class="btn small" href="${esc(r.cpp_rel)}" download title="Download C++ source">↓ .cpp</a>` : ''}
+      `;
+    } else {
+      actionsEl.innerHTML = '';
+    }
+
+    if (isDone) {
+      const desiredSrc = r.html_rel;
+      if (MOUNTED_IFRAMES[key] !== desiredSrc) {
+        MOUNTED_IFRAMES[key] = desiredSrc;
+        previewEl.innerHTML = `
+          <iframe id="iframe-${m.id}" src="${esc(desiredSrc)}" loading="lazy" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"></iframe>
+          <div class="preview-click-shield ${INTERACT_UNLOCKED[key] ? 'hidden' : ''}" id="shield-${m.id}" onclick="onSelectForCompare('${prompt.id}', '${m.id}')">
+            <span class="shield-label" id="shield-lbl-${m.id}"></span>
+          </div>
+        `;
+      }
+      const shield = document.getElementById(`shield-${m.id}`);
+      const shieldLbl = document.getElementById(`shield-lbl-${m.id}`);
+      if (shield) {
+        shield.className = `preview-click-shield ${INTERACT_UNLOCKED[key] ? 'hidden' : ''}`;
+      }
+      if (shieldLbl) {
+        if (SELECT_A === m.id) shieldLbl.textContent = '✓ Left selected — click 2nd model';
+        else if (SELECT_A) shieldLbl.textContent = '◫ Click → open 50/50 Fullscreen';
+        else shieldLbl.textContent = '◫ Click → select Left (50%)';
+      }
+    } else if (r.status === 'running') {
+      delete MOUNTED_IFRAMES[key];
+      const tpsStr = (LIVE_TELEM && LIVE_TELEM.ok && LIVE_TELEM.tok_s != null)
+        ? `⚡ ${Number(LIVE_TELEM.tok_s).toFixed(1)} tok/s` + (LIVE_TELEM.phase ? ` (${LIVE_TELEM.phase})` : '') + (LIVE_TELEM.generated != null ? ` · ${LIVE_TELEM.generated} tok` : '')
+        : '';
+      const liveText = r.phase === 'loading'
+        ? `Loading ${m.name} into GPU/RAM (128K)…`
+        : [tpsStr, `${fmtSec(r.live_elapsed_sec || 0)}`, `${r.live_tool_calls || 0} tools`, translateStep(r.live_step)].filter(Boolean).join(' · ');
+      previewEl.innerHTML = `
+        <div class="placeholder">
+          <div class="spinner"></div>
+          <div style="font-weight:700; color:#e2e8f0">${r.phase === 'loading' ? 'Starting model…' : 'Hermes running in clean isolated sandbox…'}</div>
+          <div class="live-stream-box">${esc(liveText)}</div>
+        </div>
+      `;
+    } else if (r.status === 'error') {
+      delete MOUNTED_IFRAMES[key];
+      previewEl.innerHTML = `
+        <div class="placeholder">
+          <div style="font-weight:700; color:#fca5a5">Run Failed</div>
+          <div class="err-box">${esc(r.error || 'Unknown error')}</div>
+        </div>
+      `;
+    } else {
+      delete MOUNTED_IFRAMES[key];
+      previewEl.innerHTML = `
+        <div class="placeholder">
+          <div style="font-size:24px; opacity:0.35">⏳</div>
+          <div>Queued (${esc(m.engine_label)})</div>
+        </div>
+      `;
+    }
+  }
+
+  const pTokChip = document.getElementById('promptTotalTokensChip');
+  if (pTokChip) {
+    let sumTok = 0;
+    for (const m of finishedModels) {
+      const ts = getTokenStat(prompt.id, m.id);
+      if (ts?.total_tokens) sumTok += ts.total_tokens;
+    }
+    if (sumTok > 0) {
+      pTokChip.style.display = 'inline-flex';
+      pTokChip.textContent = `Prompt Total (${finishedModels.length} done): ${fmtTokens(sumTok)} tokens`;
+    } else {
+      pTokChip.style.display = 'none';
+    }
+  }
+
+  const qc = document.getElementById('quickCompareTop');
+  if (qc) {
+    if (finishedModels.length >= 2) {
+      qc.innerHTML = `<button class="btn small primary" onclick="openSplitModal('${prompt.id}', '${finishedModels[0].id}', '${finishedModels[1].id}')">◫ Open 50/50 Compare (${finishedModels.length} done)</button>`;
+    } else {
+      qc.innerHTML = `<span style="font-size:11.5px; color:var(--text-dim)">${finishedModels.length} of ${STATE.models.length} done</span>`;
+    }
+  }
+}
+
+function buildMatrixHTML() {
+  let rows = '';
+  for (const p of STATE.prompts) {
+    let cells = `<td class="prompt-col">
+      <div>${esc(p.tab_label)}</div>
+      <div class="cell-sub">./${esc(p.folder)}/</div>
+    </td>`;
+    for (const m of STATE.models) {
+      const r = getRun(p.id, m.id);
+      const ts = getTokenStat(p.id, m.id);
+      const vs = VOXEL_STATS?.[`${p.id}::${m.id}`];
+      if (r.status === 'done') {
+        const tpsPart = ts?.avg_tps ? ` · Avg ${Number(ts.avg_tps).toFixed(1)} t/s` : '';
+        const tokPart = ts ? ` · ${fmtTokens(ts.total_tokens)} tok` : '';
+        const voxPart = (vs && vs.voxels > 0) ? ` · ${vs.voxels.toLocaleString('en-US')} vox` : '';
+        cells += `<td>
+          <a class="cell-link" href="${esc(r.html_rel)}" target="_blank" rel="noopener">
+            <span class="state-chip done" style="font-size:10px">Done${r.cpp_compile === 'ok' ? ' · g++ OK' : (r.cpp_compile === 'fail' ? ' · g++ Err' : '')}</span>
+            <div class="cell-sub">${fmtSec(r.duration_sec)}${tpsPart}${voxPart}${tokPart} · ${fmtBytes(r.html_bytes)}</div>
+          </a>
+        </td>`;
+      } else if (r.status === 'running') {
+        const tpsPart = ts?.avg_tps ? ` · Avg ${Number(ts.avg_tps).toFixed(1)} t/s` : '';
+        const tokPart = ts ? ` · ${fmtTokens(ts.total_tokens)} tok` : '';
+        cells += `<td><span class="state-chip running">Running…</span><div class="cell-sub">${r.live_tool_calls||0} tools${tpsPart}${tokPart} · ${fmtSec(r.live_elapsed_sec)}</div></td>`;
+      } else if (r.status === 'error') {
+        cells += `<td><span class="state-chip error">Failed</span><div class="cell-sub">${esc((r.error||'').slice(0,48))}</div></td>`;
+      } else {
+        cells += `<td><span class="state-chip queued">Queued</span></td>`;
+      }
+    }
+    rows += `<tr>${cells}</tr>`;
+  }
+
+  const modelHeaderStats = {};
+  for (const m of STATE.models) {
+    const vals = [];
+    for (const p of STATE.prompts) {
+      const r = getRun(p.id, m.id);
+      const ts = getTokenStat(p.id, m.id);
+      if (r.status === 'done' && ts?.avg_tps) vals.push(Number(ts.avg_tps));
+    }
+    modelHeaderStats[m.id] = vals.length ? (vals.reduce((a,b)=>a+b,0) / vals.length).toFixed(1) : null;
+  }
+
+  return `
+    <div class="matrix-wrap">
+      <table class="matrix">
+        <thead>
+          <tr>
+            <th>Prompt / Benchmark</th>
+            ${STATE.models.map(m => `<th>${esc(m.name)}<div class="cell-sub">${esc(m.engine_label)}${modelHeaderStats[m.id] ? ` · <b style="color:#86efac">Avg ${modelHeaderStats[m.id]} t/s</b>` : ''}</div></th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function togglePromptBox(promptId) {
+  PROMPT_OPEN[promptId] = !PROMPT_OPEN[promptId];
+  const body = document.getElementById('promptBody');
+  const lbl = document.getElementById('promptToggleLbl');
+  if (body) body.classList.toggle('open', PROMPT_OPEN[promptId]);
+  if (lbl) lbl.textContent = PROMPT_OPEN[promptId] ? '▲ Collapse' : '▼ Show full prompt';
+}
+
+function copyPrompt(promptId) {
+  const p = getPrompt(promptId);
+  if (p) navigator.clipboard?.writeText(getPromptText(p));
+}
+
+function toggleInteract(promptId, modelId) {
+  const key = `${promptId}::${modelId}`;
+  INTERACT_UNLOCKED[key] = !INTERACT_UNLOCKED[key];
+  renderMain();
+}
+
+function reloadCardIframe(promptId, modelId) {
+  const f = document.getElementById(`iframe-${modelId}`);
+  if (f) {
+    const r = getRun(promptId, modelId);
+    if (r?.html_rel) f.src = `${r.html_rel}?r=${Date.now()}`;
+  }
+}
+
+function onSelectForCompare(promptId, modelId) {
+  const r = getRun(promptId, modelId);
+  if (!r || r.status !== 'done' || !r.html_rel) return;
+
+  if (!SELECT_A) {
+    SELECT_A = modelId;
+    renderMain();
+    updateCompareDock();
+  } else if (SELECT_A === modelId) {
+    SELECT_A = null;
+    renderMain();
+    updateCompareDock();
+  } else {
+    const first = SELECT_A;
+    SELECT_A = null;
+    renderMain();
+    updateCompareDock();
+    openSplitModal(promptId, first, modelId);
+  }
+}
+
+function clearCompareSelection() {
+  SELECT_A = null;
+  renderMain();
+  updateCompareDock();
+}
+
+function updateCompareDock() {
+  const dock = document.getElementById('compareDock');
+  if (!SELECT_A || !ACTIVE_TAB || ACTIVE_TAB === 'matrix') {
+    dock.classList.remove('visible');
+    return;
+  }
+  const mA = getModel(SELECT_A);
+  document.getElementById('dockModelA').textContent = mA ? mA.name : SELECT_A;
+  const choices = document.getElementById('dockQuickChoices');
+  const others = STATE.models.filter(m => m.id !== SELECT_A && getRun(ACTIVE_TAB, m.id).status === 'done');
+  choices.innerHTML = others.map(m =>
+    `<button class="btn small active-b" onclick="onSelectForCompare('${ACTIVE_TAB}', '${m.id}')">vs. ${esc(m.short_name)}</button>`
+  ).join('');
+  dock.classList.add('visible');
+}
+
+function openSplitModal(promptId, modelA, modelB) {
+  SPLIT_STATE = { open: true, promptId, modelA, modelB, ratio: 50 };
+  const modal = document.getElementById('splitModal');
+  modal.classList.add('open');
+  document.body.style.overflow = 'hidden';
+
+  const doneModels = STATE.models.filter(m => getRun(promptId, m.id).status === 'done');
+  const opts = doneModels.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  const selA = document.getElementById('splitSelectA');
+  const selB = document.getElementById('splitSelectB');
+  selA.innerHTML = opts;
+  selB.innerHTML = opts;
+  selA.value = modelA;
+  selB.value = modelB;
+
+  applySplitRatio(50);
+  loadSplitFrame('a', modelA);
+  loadSplitFrame('b', modelB);
+  updateSplitMeta();
+}
+
+function loadSplitFrame(side, modelId) {
+  const r = getRun(SPLIT_STATE.promptId, modelId);
+  const frame = document.getElementById(side === 'a' ? 'splitFrameA' : 'splitFrameB');
+  const openLink = document.getElementById(side === 'a' ? 'splitOpenA' : 'splitOpenB');
+  if (r?.html_rel) {
+    frame.src = r.html_rel;
+    openLink.href = r.html_rel;
+  }
+}
+
+function updateSplitMeta() {
+  if (!SPLIT_STATE.open) return;
+  for (const [side, mId] of [['A', SPLIT_STATE.modelA], ['B', SPLIT_STATE.modelB]]) {
+    const r = getRun(SPLIT_STATE.promptId, mId);
+    const el = document.getElementById(`splitMeta${side}`);
+    const ts = getTokenStat(SPLIT_STATE.promptId, mId);
+    const vs = VOXEL_STATS?.[`${SPLIT_STATE.promptId}::${mId}`];
+    if (el && r) {
+      const tpsPart = ts?.avg_tps ? ` · Avg ${Number(ts.avg_tps).toFixed(1)} t/s` : '';
+      const voxPart = (vs && vs.voxels > 0) ? ` · ${vs.voxels.toLocaleString('en-US')} Voxels` : '';
+      const tokPart = ts ? ` · ${fmtTokens(ts.total_tokens)} tok` : '';
+      el.textContent = `${fmtSec(r.duration_sec)}${tpsPart}${voxPart}${tokPart} · ${r.tool_calls ?? 0} tools · ${fmtBytes(r.html_bytes)}`;
+    }
+  }
+}
+
+function onSplitSelectChange(side, modelId) {
+  if (side === 'a') SPLIT_STATE.modelA = modelId;
+  else SPLIT_STATE.modelB = modelId;
+  loadSplitFrame(side, modelId);
+  updateSplitMeta();
+}
+
+function reloadSplitFrame(side) {
+  const modelId = side === 'a' ? SPLIT_STATE.modelA : SPLIT_STATE.modelB;
+  const r = getRun(SPLIT_STATE.promptId, modelId);
+  const frame = document.getElementById(side === 'a' ? 'splitFrameA' : 'splitFrameB');
+  if (r?.html_rel) frame.src = `${r.html_rel}?r=${Date.now()}`;
+}
+
+function swapSplitModels() {
+  const tmp = SPLIT_STATE.modelA;
+  SPLIT_STATE.modelA = SPLIT_STATE.modelB;
+  SPLIT_STATE.modelB = tmp;
+  document.getElementById('splitSelectA').value = SPLIT_STATE.modelA;
+  document.getElementById('splitSelectB').value = SPLIT_STATE.modelB;
+  loadSplitFrame('a', SPLIT_STATE.modelA);
+  loadSplitFrame('b', SPLIT_STATE.modelB);
+  updateSplitMeta();
+}
+
+function applySplitRatio(pct) {
+  SPLIT_STATE.ratio = Math.min(85, Math.max(15, pct));
+  document.getElementById('splitPaneA').style.width = `${SPLIT_STATE.ratio}%`;
+  document.getElementById('splitPaneB').style.width = `${100 - SPLIT_STATE.ratio}%`;
+}
+
+function resetSplitRatio() {
+  applySplitRatio(50);
+}
+
+function closeSplitModal() {
+  SPLIT_STATE.open = false;
+  document.getElementById('splitModal').classList.remove('open');
+  document.getElementById('splitFrameA').src = 'about:blank';
+  document.getElementById('splitFrameB').src = 'about:blank';
+  document.body.style.overflow = '';
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+}
+
+function toggleBrowserFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+}
+
+(function initDivider() {
+  const divider = document.getElementById('splitDivider');
+  const stage = document.getElementById('splitStage');
+  const overlay = document.getElementById('dragOverlay');
+  let dragging = false;
+
+  divider.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    dragging = true;
+    divider.classList.add('dragging');
+    overlay.classList.add('active');
+  });
+  divider.addEventListener('dblclick', resetSplitRatio);
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const rect = stage.getBoundingClientRect();
+    const pct = ((e.clientX - rect.left) / rect.width) * 100;
+    applySplitRatio(pct);
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    divider.classList.remove('dragging');
+    overlay.classList.remove('active');
+  });
+})();
+
+window.addEventListener('keydown', (e) => {
+  if (!SPLIT_STATE.open) return;
+  if (e.key === 'Escape') closeSplitModal();
+  if (e.key === 'f' || e.key === 'F') {
+    if (document.activeElement?.tagName !== 'SELECT') toggleBrowserFullscreen();
+  }
+});
+
+function toggleAutoRefresh() {
+  AUTO_REFRESH = !AUTO_REFRESH;
+  document.getElementById('autoRefreshBtn').textContent = `Auto-Refresh: ${AUTO_REFRESH ? 'ON' : 'OFF'}`;
+}
+
+fetchResults(true);
+setInterval(() => {
+  if (AUTO_REFRESH) fetchResults(false);
+}, 1500);
+</script>
+</body>
+</html>

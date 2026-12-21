@@ -1,0 +1,62 @@
+{
+  "07-voxel-lighthouse::mistral-5-nano-mxfp4": {
+    "framesSeen": 6,
+    "voxels": 1074,
+    "box_instances": 1006,
+    "single_boxes": 68,
+    "quad_instances": 975,
+    "dom_voxels": null,
+    "triangles": 14870,
+    "draw_calls": 89,
+    "mtime": 1797758864722.8203,
+    "measured_at": "2026-12-20T13:05:17.998Z"
+  },
+  "07-voxel-lighthouse::qwen4-35b-a3b": {
+    "framesSeen": 5,
+    "voxels": 13170,
+    "box_instances": 13082,
+    "single_boxes": 88,
+    "quad_instances": 0,
+    "dom_voxels": 3899,
+    "triangles": 159146,
+    "draw_calls": 110,
+    "mtime": 1797768808510.0137,
+    "measured_at": "2026-12-20T13:05:02.881Z"
+  },
+  "07-voxel-lighthouse::qwen3.8-fn-iq3xxs": {
+    "framesSeen": 4,
+    "voxels": 23662,
+    "box_instances": 23636,
+    "single_boxes": 26,
+    "quad_instances": 0,
+    "dom_voxels": null,
+    "triangles": 312740,
+    "draw_calls": 177,
+    "mtime": 1797784756576.1711,
+    "measured_at": "2026-12-20T16:39:23.896Z"
+  },
+  "07-voxel-lighthouse::qwen3.8-fn-dq8": {
+    "framesSeen": 6,
+    "voxels": 17531,
+    "box_instances": 17520,
+    "single_boxes": 11,
+    "quad_instances": 0,
+    "dom_voxels": null,
+    "triangles": 211350,
+    "draw_calls": 65,
+    "mtime": 1797798727451.5889,
+    "measured_at": "2026-12-20T20:32:12.689Z"
+  },
+  "07-voxel-lighthouse::muse-glimmer-1.5": {
+    "framesSeen": 7,
+    "voxels": 9564,
+    "box_instances": 9434,
+    "single_boxes": 130,
+    "quad_instances": 0,
+    "dom_voxels": 9434,
+    "triangles": 134433,
+    "draw_calls": 145,
+    "mtime": 1797866390985.0195,
+    "measured_at": "2026-12-21T15:20:00.072Z"
+  }
+}

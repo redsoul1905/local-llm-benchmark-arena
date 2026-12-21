@@ -1,0 +1,77 @@
+# ROLE
+You build interactive simulations as single-file web apps. Your strength is that the systems logic beneath the surface genuinely holds up — not just the visuals.
+
+# TASK
+Create an interactive beehive simulation as **one** standalone HTML file (HTML + CSS + JS inline, no external assets, no frameworks, must run via double-click from `file://`).
+
+# STEP 0 — MODULE PLAN (before the code)
+Write a module list as a header comment block at the top of the file (6–10 modules, one sentence each for purpose + data ownership), e.g., `hexGrid`, `resourcePool`, `broodCycle`, `beeAgents`, `environment`, `renderer`, `ui`, `selfCheck`. Every function in the code belongs to exactly one module and carries the module name in its comment. Reason: A beehive has many coupled subsystems — without clear boundaries upfront, state and rendering mix together and resource accounting becomes unsustainable.
+
+# TECHNICAL SPECIFICATIONS (do not deviate without justification in the Design section)
+- Rendering: **one** `<canvas>` 2D for honeycombs + bees. HTML/CSS only for UI panels. Reason: DOM rendering collapses with hundreds of agents.
+- Simulation clock: fixed logic ticks at **10 ticks/s**, decoupled from the render loop (`requestAnimationFrame`, target 60 fps). Speed button only doubles ticks, never framerate.
+- Time scale: **1 tick = 0.1 simulation day** → 1 sim day per second at normal speed.
+- Scale: Hex grid starts at ~80 cells and grows to max 1,200. Population 30–400 bees (slider). When the cap is reached: no further growth, notice in the Stats panel.
+
+# SYSTEMS LOGIC
+**Cell states:** empty | egg | larva | pupa | pollen | nectar (with water content) | honey (capped)
+
+**Resources — three separate pools with distinct uses:**
+- **Nectar** → sole precursor of honey
+- **Pollen** → protein component of larval food, *never* turns into honey
+- **Water** → hive cooling above ~36 °C and dilution of larval food
+
+**Honey process chain (honey may ONLY be produced this way):**
+1. Forager flies to the floral source and loads nectar
+2. Returns to the entrance, hands off to a hive bee
+3. Stored in a cell as nectar at ~60% water content
+4. Fanning reduces the cell's water content over multiple ticks
+5. Only below 20% water content does the cell become honey and get capped
+
+A cell must never jump directly to honey without passing through steps 3 and 4. This is the core correctness requirement of the model.
+
+**Brood cycle (ticks at normal speed):** Egg 30 → Larva 60 → Pupa 120 → adult bee. Larvae require pollen and nectar every tick; under-provisioned brood dies (no silent halt — log it).
+
+**Roles:** Forager (outside), Nurse (brood area), Worker (storing, fanning, building). Age-dependent role transitions. Every bee moves along a visible path between entrance, brood zone, honey storage, and food source.
+
+**Environmental factors:** Weather (affects foraging flights), floral availability, hive temperature (target 35 °C in the brood zone), predator/disease pressure (increases mortality).
+
+**Fail-State:** If population drops below 10 or brood hits 0 with empty honey reserves, the colony collapses: pause simulation and display the cause chain of the last 50 ticks.
+
+# CONTROLS
+- Sliders: Colony size (30–400), Resource availability (0–100%), Weather stability (0–100%), Disease pressure (0–100%) — all apply live without reset
+- Buttons: Pause, 2× Speed, Reset
+- **Stress Test** button with defined effect: weather stability 10%, floral availability 10%, disease pressure 80% for 30 sim days, followed by a result report (survived / collapsed, honey loss, mortality)
+- Layer toggles: Bee paths, Temperature zones, Resource flows
+- Stats panel: Population (by role), Brood (by stage), Honey reserves, Foraging efficiency, Mortality
+- Clicking a cell opens an inspector: state, fill level, water content, content age, assigned bee
+
+# BUILD TIERS (priority in case of conflict)
+1. **Core:** growing hex grid, cell states, three balanced resources, honey chain, brood cycle, roles with paths, tick loop with Pause/2×/Reset, stats, cell inspector
+2. **Expansion:** environmental factors, sliders, Stress Test, fail-state
+3. **Last:** layer toggles, visual polish
+
+Rule: A lower tier always takes priority. If you cannot finish a requirement cleanly, omit it and note it in the status area — half-implemented features are worse than missing ones because they fake correct logic.
+
+<visual_direction>
+Do not rely on default aesthetics — they produce recognizably generic results. Specifically:
+- Typography: characterful typeface, no system fonts, no Inter/Roboto/Arial
+- Color: one dominant mood with sharp accents via CSS variables (the context lends itself to warm wax, honey, and dark wood tones); no pastel palette, no purple gradients on white
+- Background: depth through layered gradients or geometric structure instead of flat solid fills
+- Motion: an orchestrated startup sequence with staggered reveals instead of scattered micro-animations
+- The honeycomb cells are the visual centerpiece — color coding of states must remain readable at a glance even at 1,000 cells
+</visual_direction>
+
+# DESIGN DECISIONS
+Include a `/* Design decisions */` block in the code justifying the **five** non-obvious decisions (e.g., why this hex-grid data structure, how water content is modeled, how pathfinding works without A*). Not a feature list — only decisions with alternative and rationale.
+
+# SELF-CHECK
+Implement a `selfCheck()` function that runs on startup and verifies **invariants**, not object existence. At minimum:
+1. **Resource balance:** collected == stored + consumed + in transit (tolerance 0)
+2. **Honey provenance:** counter "honey cells without prior nectar phase" is 0
+3. **Brood consistency:** brood count in Stats panel == count of cells in brood states
+4. **Agent integrity:** every bee has exactly one role and a valid target within the grid
+5. **Clock:** after 1 second of runtime, tick counter > 5 and rendered frames > 20
+6. **UI:** every slider and button is wired and measurably changes state
+
+Display results as a compact Pass/Fail table in a status section on the page. On any Fail: clearly visible warning naming the violated invariant and the involved numbers. A `selfCheck` that merely checks whether the canvas or buttons exist does not fulfill the requirement.
