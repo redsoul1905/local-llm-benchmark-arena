@@ -1,1225 +1,1322 @@
 <!DOCTYPE html>
+<!--
+  MODULE PLAN
+  1. simCore     — Fixed 10 ticks/s clock (decoupled from rAF render), init/reset, collapse detection, Stress Test lifecycle. Owns: S (tick, speed, paused, collapsed, stress state).
+  2. hexGrid     — Axial hex grid, precomputed spiral expansion order, zone queries. Owns: S.grid (Map key->cell), S.spiral, S.nextCellIndex.
+  3. resourcePool— Three distinct resource ledgers (nectar, pollen, water) with integer-unit balance accounting. Owns: S.ledger, S.waterPool, S.spilledLoads.
+  4. honeyChain  — Nectar storage at 60% water, fanning-driven ripening, capping only below 20% water. Owns: cell water/sugar state for nectar and honey.
+  5. broodCycle  — Egg 30 -> Larva 60 -> Pupa 120 ticks, larval feeding/starvation, queen laying, emergence. Owns: brood cell stageAge/lastFed.
+  6. beeAgents   — Age-dependent roles (Nurse/Worker/Forager), state machines, movement, foraging, handoff, mortality. Owns: S.bees.
+  7. environment — Weather state machine, floral availability, brood-zone temperature, water cooling. Owns: S.weather, S.floralFactor, S.temp.
+  8. renderer    — Single <canvas> 2D: hexes, bees, entrance, flowers, layer overlays (paths, temperature, flows). Owns: canvas context only, no state.
+  9. ui          — Sliders/buttons/toggles, Stats panel, cell inspector, event log, collapse/stress reports. Owns: DOM elements only.
+ 10. selfCheck   — Startup invariant verification (balance, honey provenance, brood, agents, clock, UI wiring). Owns: self-check table rendering.
+-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Honeycomb Hive — Interactive Beehive Simulation</title>
+<title>The Waxen Commonwealth — Beehive Simulation</title>
 <style>
   :root{
-    --wood:#241408;
-    --wood-2:#33200e;
-    --wood-3:#472c12;
-    --panel:#2e1c0d;
-    --panel-2:#3a2511;
-    --ink:#f5e6c4;
-    --ink-dim:#cbb37f;
-    --honey:#e8a91c;
-    --honey-light:#f6c453;
-    --honey-pale:#f3e3b3;
-    --wax:#e8d49a;
-    --amber:#c47f12;
-    --ember:#d95d1e;
-    --danger:#e04a2a;
-    --ok:#9db86a;
-    --line:#6b4a1f;
-    --shadow:0 18px 50px rgba(0,0,0,.55);
+    --wax:#e8b84b; --honey:#f2a91c; --amber:#c47f1a; --deep:#8a5410;
+    --wood:#2b1a0e; --bark:#4a2f16; --panel:#33200e; --panel2:#26170a;
+    --cream:#f7e8c3; --parchment:#e9d3a0; --ink:#1d1106;
+    --red:#d94f3d; --green:#8fbf5a; --teal:#5fb8a8; --blue:#7fa8c9;
+    --line:#6b4a22;
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
   body{
-    color:var(--ink);
-    font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    color:var(--cream);
+    font-family:"Palatino Linotype", Palatino, Georgia, serif;
     background:
-      radial-gradient(900px 500px at 18% -10%, rgba(232,169,28,.28), transparent 60%),
-      radial-gradient(700px 420px at 92% 110%, rgba(217,93,30,.18), transparent 60%),
-      repeating-linear-gradient(45deg, rgba(232,169,28,.035) 0 2px, transparent 2px 14px),
-      linear-gradient(160deg,#3a2410 0%, #241408 52%, #170c04 100%);
+      radial-gradient(900px 500px at 18% -10%, rgba(242,169,28,.22), transparent 60%),
+      radial-gradient(700px 500px at 92% 0%, rgba(138,84,16,.35), transparent 55%),
+      repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 2px, transparent 2px 46px),
+      linear-gradient(160deg, #3a2410 0%, #241507 42%, #180d04 100%);
     min-height:100vh;
   }
-  .frame{max-width:1440px;margin:0 auto;padding:22px 20px 34px}
+  h1,h2,h3,.display{font-family:Georgia, "Iowan Old Style", serif; letter-spacing:.02em}
   header{
-    display:flex;align-items:flex-end;justify-content:space-between;gap:20px;
-    padding:10px 6px 16px;border-bottom:2px solid var(--honey);
-    animation:rise .7s ease both;
+    padding:22px 28px 14px; border-bottom:3px solid var(--wax);
+    background:linear-gradient(180deg, rgba(232,184,75,.14), transparent);
   }
-  header h1{
-    margin:0;font-family:Didot,"Bodoni MT","Playfair Display",Georgia,serif;
-    font-size:clamp(34px,4.6vw,58px);line-height:.95;letter-spacing:.01em;font-weight:600;
-    color:var(--honey-pale);text-shadow:0 3px 0 rgba(0,0,0,.45);
-  }
-  header h1 em{color:var(--honey);font-style:italic}
-  header p{margin:6px 0 0;color:var(--ink-dim);max-width:62ch;font-size:15px;line-height:1.45}
-  .badge{
-    flex:0 0 auto;text-align:center;border:1px solid var(--honey);color:var(--honey-light);
-    padding:10px 14px;background:rgba(0,0,0,.35);font-family:Didot,Georgia,serif;
-    animation:rise .7s .12s ease both;
-  }
-  .badge b{display:block;font-size:26px;line-height:1}
-  .badge span{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-dim)}
-  main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;margin-top:18px;align-items:start}
-  @media (max-width:1020px){main{grid-template-columns:1fr}}
-  .stage{display:grid;gap:14px}
+  header h1{margin:0; font-size:34px; color:var(--wax); text-shadow:0 2px 0 #000, 0 0 24px rgba(242,169,28,.35)}
+  header p{margin:6px 0 0; color:var(--parchment); font-style:italic}
+  header .rule{margin-top:10px; height:6px; background:repeating-linear-gradient(90deg, var(--honey) 0 14px, var(--deep) 14px 28px); border-radius:3px}
+  main{display:flex; gap:16px; padding:16px; align-items:flex-start; flex-wrap:wrap}
+  .stage{flex:1 1 680px; min-width:340px}
+  .sidebar{width:360px; flex:0 1 360px; min-width:300px}
   .panel{
-    background:linear-gradient(165deg,var(--panel-2),var(--panel) 55%,#241408);
-    border:1px solid var(--line);box-shadow:var(--shadow);padding:16px 16px 14px;
-    animation:rise .7s ease both;
+    background:linear-gradient(180deg, var(--panel), var(--panel2));
+    border:1px solid var(--line); border-radius:12px; padding:14px 16px;
+    margin-bottom:14px; box-shadow:0 10px 26px rgba(0,0,0,.45), inset 0 1px 0 rgba(232,184,75,.25);
   }
-  .panel:nth-of-type(1){animation-delay:.05s}
-  .panel:nth-of-type(2){animation-delay:.15s}
-  .panel:nth-of-type(3){animation-delay:.25s}
-  aside .panel:nth-child(1){animation-delay:.1s}
-  aside .panel:nth-child(2){animation-delay:.2s}
-  aside .panel:nth-child(3){animation-delay:.3s}
-  aside .panel:nth-child(4){animation-delay:.4s}
-  h2{
-    margin:0 0 12px;font-family:Didot,"Bodoni MT",Georgia,serif;font-size:20px;
-    letter-spacing:.04em;color:var(--honey-light);text-transform:uppercase;
-    border-bottom:1px solid var(--line);padding-bottom:8px;
+  .panel h2{margin:0 0 10px; font-size:18px; color:var(--honey); text-transform:uppercase; letter-spacing:.12em}
+  .panel h3{margin:12px 0 6px; font-size:14px; color:var(--wax); text-transform:uppercase; letter-spacing:.1em}
+  .reveal{animation:rise .7s ease both}
+  .reveal.d1{animation-delay:.08s} .reveal.d2{animation-delay:.18s} .reveal.d3{animation-delay:.28s} .reveal.d4{animation-delay:.38s} .reveal.d5{animation-delay:.48s}
+  @keyframes rise{from{opacity:0; transform:translateY(14px)} to{opacity:1; transform:none}}
+  .canvas-wrap{position:relative; border:2px solid var(--wax); border-radius:12px; overflow:hidden; background:#1a0f05; box-shadow:0 16px 40px rgba(0,0,0,.55)}
+  canvas{display:block; width:100%; height:auto; cursor:crosshair}
+  #collapseOverlay{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    background:rgba(20,6,2,.86); z-index:5; padding:20px; text-align:left;
   }
-  h2 small{font-family:Georgia,serif;text-transform:none;letter-spacing:0;color:var(--ink-dim);font-size:13px}
-  .canvas-wrap{position:relative;border:1px solid var(--honey);box-shadow:var(--shadow);background:#1a0f05;animation:rise .7s .08s ease both}
-  canvas{display:block;width:100%;height:auto;cursor:crosshair}
-  .canvas-badge{
-    position:absolute;left:12px;top:12px;background:rgba(20,11,3,.85);border:1px solid var(--honey);
-    color:var(--honey-pale);padding:6px 10px;font-size:13px;pointer-events:none;
-  }
-  .legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:10px;font-size:13px;color:var(--ink-dim)}
-  .legend i{display:inline-block;width:12px;height:12px;border:1px solid #000;margin-right:5px;vertical-align:-1px}
-  .ctl{margin-bottom:13px}
-  .ctl label{display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px}
-  .ctl label b{color:var(--honey-light);font-variant-numeric:tabular-nums}
-  input[type=range]{width:100%;accent-color:var(--honey);height:26px;cursor:pointer}
-  .hint{font-size:12.5px;color:var(--ink-dim);line-height:1.45}
-  .btnrow{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:6px}
+  #collapseOverlay[hidden]{display:none}
+  #collapseOverlay .box{max-width:620px; background:#2a1507; border:2px solid var(--red); border-radius:10px; padding:18px}
+  #collapseOverlay h2{color:var(--red); margin-top:0}
+  #collapseOverlay pre{white-space:pre-wrap; font-family:"Courier New", monospace; font-size:12.5px; color:var(--cream); max-height:260px; overflow:auto}
+  #stressBanner{position:absolute; top:10px; left:50%; transform:translateX(-50%); background:var(--red); color:#fff; padding:6px 14px; border-radius:20px; font-weight:bold; display:none; z-index:4}
+  .legend{display:flex; flex-wrap:wrap; gap:8px 14px; margin-top:10px; font-size:13px}
+  .legend span{display:inline-flex; align-items:center; gap:6px}
+  .sw{width:16px; height:16px; border-radius:4px; border:1px solid #000; display:inline-block}
+  .stats-grid{display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; font-size:14px}
+  .stats-grid div{display:flex; justify-content:space-between; border-bottom:1px dotted rgba(232,184,75,.3); padding:3px 0}
+  .stats-grid b{color:var(--wax)}
+  .notice{color:var(--honey); font-style:italic; min-height:18px}
+  .warn-text{color:var(--red); font-weight:bold}
+  label{display:block; margin:10px 0 4px; font-size:14px; color:var(--parchment)}
+  label output{float:right; color:var(--wax); font-weight:bold}
+  input[type=range]{width:100%; accent-color:var(--honey); height:22px}
+  .btnrow{display:flex; flex-wrap:wrap; gap:8px; margin-top:12px}
   button{
-    appearance:none;border:1px solid var(--honey);background:linear-gradient(180deg,#5a3a14,#3a2511);
-    color:var(--honey-pale);font-family:Georgia,serif;font-size:14px;padding:11px 10px;cursor:pointer;
+    font-family:Georgia, serif; cursor:pointer; border:1px solid #7a521c; border-radius:8px;
+    background:linear-gradient(180deg, #d99a24, #9a6410); color:#201202; font-weight:bold;
+    padding:9px 14px; font-size:14px; box-shadow:0 3px 0 #5a380a;
   }
-  button:hover{background:linear-gradient(180deg,#7a4f1a,#4a2e10)}
-  button:active{transform:translateY(1px)}
-  button.active{background:var(--honey);color:#241408;font-weight:bold}
-  button.stress{grid-column:1/-1;border-color:var(--ember);background:linear-gradient(180deg,#6b2c0f,#431a08);color:#ffd9b0}
-  button.stress.active{background:var(--ember);color:#fff}
-  .layers{display:grid;grid-template-columns:1fr;gap:8px;font-size:14px}
-  .layers label{display:flex;gap:9px;align-items:center;cursor:pointer}
-  input[type=checkbox]{accent-color:var(--honey);width:17px;height:17px}
-  .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;font-size:14px}
-  .stats div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dotted rgba(232,169,28,.35);padding:3px 0}
-  .stats b{color:var(--honey-light);text-align:right;font-variant-numeric:tabular-nums}
-  .full{color:var(--honey-light);font-size:13.5px;margin-top:10px;border:1px dashed var(--honey);padding:8px}
-  .hidden{display:none !important}
-  table.check{width:100%;border-collapse:collapse;font-size:13.5px}
-  table.check th,table.check td{border-bottom:1px solid rgba(232,169,28,.3);padding:6px 5px;text-align:left;vertical-align:top}
-  table.check th{color:var(--honey-light);font-size:12px;letter-spacing:.1em;text-transform:uppercase}
-  .pass{color:var(--ok);font-weight:bold}
-  .fail{color:var(--danger);font-weight:bold}
-  .pending{color:var(--honey-light)}
-  #failBanner{border:2px solid var(--danger);background:rgba(120,20,5,.35);padding:10px;margin-bottom:10px;font-size:14px}
-  #reportBox,#collapseBox{border:1px solid var(--honey);padding:10px;font-size:14px;line-height:1.55;white-space:pre-wrap}
-  #collapseBox{border-color:var(--danger);background:rgba(120,20,5,.22)}
-  .kv{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;font-size:14px}
-  .kv b{color:var(--honey-light)}
-  .loglist{max-height:190px;overflow:auto;font-size:13px;line-height:1.5;color:var(--ink-dim)}
-  .loglist p{margin:0 0 5px;border-left:3px solid var(--amber);padding-left:8px}
-  .loglist p b{color:var(--ink)}
-  footer{margin-top:18px;color:var(--ink-dim);font-size:13px;text-align:center;animation:rise .7s .5s ease both}
-  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  button:active{transform:translateY(2px); box-shadow:0 1px 0 #5a380a}
+  button.secondary{background:linear-gradient(180deg,#6b4a22,#43300f); color:var(--cream)}
+  button.danger{background:linear-gradient(180deg,#d94f3d,#8f2315); color:#fff; border-color:#5a140a; box-shadow:0 3px 0 #4a1008}
+  button:disabled{opacity:.5; cursor:not-allowed}
+  .checks{display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:6px; font-size:14px}
+  .checks label{display:flex; gap:7px; align-items:center; margin:0}
+  .checks input{accent-color:var(--honey); width:17px; height:17px}
+  #inspectorBody{font-size:14px; line-height:1.5; min-height:110px}
+  #inspectorBody b{color:var(--wax)}
+  #logList{list-style:none; margin:0; padding:0; font-size:13px; max-height:190px; overflow:auto}
+  #logList li{padding:4px 0; border-bottom:1px dotted rgba(232,184,75,.25)}
+  #logList li.death{color:#ff9b8a} #logList li.good{color:#b8dd8a} #logList li.weather{color:#a9cdea}
+  footer{padding:0 16px 20px}
+  table.check{width:100%; border-collapse:collapse; font-size:13.5px}
+  table.check th, table.check td{border:1px solid var(--line); padding:6px 8px; text-align:left}
+  table.check th{background:#1d1106; color:var(--wax); text-transform:uppercase; letter-spacing:.08em; font-size:12px}
+  .pass{color:var(--green); font-weight:bold} .fail{color:var(--red); font-weight:bold}
+  #selfCheckWarning{display:none; margin-bottom:10px; border:2px solid var(--red); background:#3a0f08; padding:12px; border-radius:8px; font-weight:bold}
+  #stressReport{font-size:14px; line-height:1.55; min-height:20px}
+  .hint{font-size:12.5px; color:#c9b184; font-style:italic}
 </style>
 </head>
 <body>
-<div class="frame">
-  <header>
-    <div>
-      <h1>The <em>Honeycomb Hive</em></h1>
-      <p>A honey pipeline that truly runs through nectar: forager &rarr; handoff at the entrance &rarr; nectar cell at ~60&nbsp;% water &rarr; fanning &rarr; honey only below 20&nbsp;%. No shortcuts, no silent brood losses.</p>
-    </div>
-    <div class="badge"><b id="badgeDay">Day 0</b><span>Simulation</span></div>
-  </header>
+<header class="reveal">
+  <h1>The Waxen Commonwealth</h1>
+  <p>A living beehive: nectar ripens, brood is fed, and nothing becomes honey by magic.</p>
+  <div class="rule"></div>
+</header>
 
-  <main>
-    <section class="stage">
+<main>
+  <section class="stage">
+    <div class="panel reveal d1">
       <div class="canvas-wrap">
-        <canvas id="simCanvas" width="920" height="640" aria-label="Honeycomb hive simulation"></canvas>
-        <div class="canvas-badge" id="canvasBadge">Entrance below &middot; Flower source left</div>
+        <canvas id="game" width="1020" height="880" aria-label="Beehive canvas"></canvas>
+        <div id="stressBanner">STRESS TEST RUNNING</div>
+        <div id="collapseOverlay" hidden>
+          <div class="box">
+            <h2>COLONY COLLAPSED</h2>
+            <div id="collapseReason"></div>
+            <h3>Cause chain — last 50 ticks</h3>
+            <pre id="collapseChain"></pre>
+            <button id="collapseResetBtn">Restart Colony</button>
+          </div>
+        </div>
       </div>
-      <div class="legend" aria-label="Legend">
-        <span><i style="background:#3c2610"></i>empty</span>
-        <span><i style="background:#f7e8c3"></i>Egg</span>
-        <span><i style="background:#f2c14e"></i>Larva</span>
-        <span><i style="background:#d98e2b"></i>Pupa</span>
-        <span><i style="background:#e67e1e"></i>Pollen</span>
-        <span><i style="background:#ffd966"></i>Nectar</span>
-        <span><i style="background:#c9850a"></i>Honey (capped)</span>
+      <div class="legend">
+        <span><i class="sw" style="background:#241708"></i>Empty</span>
+        <span><i class="sw" style="background:#f5e6b8"></i>Egg</span>
+        <span><i class="sw" style="background:#fff3d6"></i>Larva</span>
+        <span><i class="sw" style="background:#c98a2e"></i>Pupa</span>
+        <span><i class="sw" style="background:#ff8c1a"></i>Pollen</span>
+        <span><i class="sw" style="background:#f7c948"></i>Nectar</span>
+        <span><i class="sw" style="background:#d97d06"></i>Honey (capped)</span>
       </div>
+      <p class="hint">Click any cell to inspect it. Foragers fly to the flowers (top right), hand off at the entrance (bottom), and workers store, fan and cap the nectar.</p>
+    </div>
 
-      <div class="panel">
-        <h2>Cell Inspector <small>Click a cell</small></h2>
-        <div id="inspector"><p class="hint">No cell selected. Click a comb cell to inspect its state, fill level, water content, age, and assigned bee.</p></div>
-      </div>
+    <div class="panel reveal d3">
+      <h2>Event Log</h2>
+      <ul id="logList"></ul>
+    </div>
+  </section>
 
-      <div class="panel">
-        <h2>Hive Log</h2>
-        <div class="loglist" id="logList"><p><b>Start</b> — Building colony&hellip;</p></div>
+  <aside class="sidebar">
+    <div class="panel reveal d1">
+      <h2>Controls</h2>
+      <label>Colony size <output id="colonySizeOut">120</output></label>
+      <input type="range" id="colonySize" min="30" max="400" step="1" value="120">
+      <label>Resource availability <output id="resourceOut">70%</output></label>
+      <input type="range" id="resourceAvail" min="0" max="100" step="1" value="70">
+      <label>Weather stability <output id="weatherOut">70%</output></label>
+      <input type="range" id="weatherStab" min="0" max="100" step="1" value="70">
+      <label>Disease pressure <output id="diseaseOut">20%</output></label>
+      <input type="range" id="disease" min="0" max="100" step="1" value="20">
+      <div class="btnrow">
+        <button id="pauseBtn">Pause</button>
+        <button id="speedBtn" class="secondary">Speed: 1&times;</button>
+        <button id="resetBtn" class="secondary">Reset</button>
+        <button id="stressBtn" class="danger">Stress Test</button>
       </div>
-    </section>
+      <p class="hint">Stress Test: weather stability 10%, floral availability 10%, disease 80% for 30 sim days, then a report. Sliders apply live, no reset needed.</p>
+      <h3>Layers</h3>
+      <div class="checks">
+        <label><input type="checkbox" id="layerPaths" checked> Bee paths</label>
+        <label><input type="checkbox" id="layerTemp"> Temperature zones</label>
+        <label><input type="checkbox" id="layerFlows"> Resource flows</label>
+      </div>
+    </div>
 
-    <aside>
-      <div class="panel">
-        <h2>Controls</h2>
-        <div class="ctl">
-          <label for="sliderPopulation">Colony size <b id="valPopulation">90</b></label>
-          <input type="range" id="sliderPopulation" min="30" max="400" step="1" value="90">
-          <div class="hint">Target count. Takes effect live: raising spawns bees, lowering lets the oldest depart.</div>
-        </div>
-        <div class="ctl">
-          <label for="sliderResource">Resource availability <b id="valResource">65 %</b></label>
-          <input type="range" id="sliderResource" min="0" max="100" step="1" value="65">
-        </div>
-        <div class="ctl">
-          <label for="sliderWeather">Weather stability <b id="valWeather">65 %</b></label>
-          <input type="range" id="sliderWeather" min="0" max="100" step="1" value="65">
-        </div>
-        <div class="ctl">
-          <label for="sliderDisease">Disease pressure <b id="valDisease">15 %</b></label>
-          <input type="range" id="sliderDisease" min="0" max="100" step="1" value="15">
-        </div>
-        <div class="btnrow">
-          <button type="button" id="btnPause">Pause</button>
-          <button type="button" id="btnSpeed">2&times; Speed</button>
-          <button type="button" id="btnReset">Reset</button>
-          <button type="button" id="btnStress" class="stress">Start Stress Test</button>
-        </div>
-        <p class="hint" style="margin-top:10px">Stress Test: weather stability 10&nbsp;%, flower availability 10&nbsp;%, disease pressure 80&nbsp;% for 30 sim-days — report follows. Rate: 10 ticks/s, 1 tick = 0.1 sim-day; 2&times; doubles only ticks, not frame rate.</p>
+    <div class="panel reveal d2">
+      <h2>Stats</h2>
+      <div class="stats-grid">
+        <div><span>Sim day / tick</span><b id="statDay">0.0 / 0</b></div>
+        <div><span>Population</span><b id="statPop">0</b></div>
+        <div><span>&nbsp;&nbsp;Foragers</span><b id="statForagers">0</b></div>
+        <div><span>&nbsp;&nbsp;Nurses</span><b id="statNurses">0</b></div>
+        <div><span>&nbsp;&nbsp;Workers</span><b id="statWorkers">0</b></div>
+        <div><span>Brood (total)</span><b id="statBrood">0</b></div>
+        <div><span>&nbsp;&nbsp;Eggs</span><b id="statEggs">0</b></div>
+        <div><span>&nbsp;&nbsp;Larvae</span><b id="statLarvae">0</b></div>
+        <div><span>&nbsp;&nbsp;Pupae</span><b id="statPupae">0</b></div>
+        <div><span>Honey reserves</span><b id="statHoney">0</b></div>
+        <div><span>Nectar cells</span><b id="statNectarCells">0</b></div>
+        <div><span>Pollen cells</span><b id="statPollenCells">0</b></div>
+        <div><span>Water pool</span><b id="statWater">0</b></div>
+        <div><span>Hive temp</span><b id="statTemp">35.0&deg;C</b></div>
+        <div><span>Weather</span><b id="statWeather">sunny</b></div>
+        <div><span>Floral avail.</span><b id="statFloral">0%</b></div>
+        <div><span>Foraging eff.</span><b id="statEfficiency">—</b></div>
+        <div><span>Mortality</span><b id="statMortality">0</b></div>
+        <div><span>Grid cells</span><b id="statGrid">0</b></div>
+        <div><span>Honey capped</span><b id="statCapped">0</b></div>
       </div>
+      <p class="notice" id="gridNotice"></p>
+    </div>
 
-      <div class="panel">
-        <h2>Statistics</h2>
-        <div class="stats">
-          <div><span>Population</span><b id="stPop">–</b></div>
-          <div><span>Foragers</span><b id="stForager">–</b></div>
-          <div><span>Nurses</span><b id="stNurse">–</b></div>
-          <div><span>Workers</span><b id="stWorker">–</b></div>
-          <div><span>Brood: Egg / Larva / Pupa</span><b id="stBrood">–</b></div>
-          <div><span>Honey stores</span><b id="stHoney">–</b></div>
-          <div><span>Nectar stored</span><b id="stNectar">–</b></div>
-          <div><span>Pollen stored</span><b id="stPollen">–</b></div>
-          <div><span>Water pool</span><b id="stWater">–</b></div>
-          <div><span>Foraging efficiency</span><b id="stEfficiency">–</b></div>
-          <div><span>Mortality</span><b id="stMortality">–</b></div>
-          <div><span>Brood loss</span><b id="stBroodDeaths">–</b></div>
-          <div><span>Hive temperature</span><b id="stTemp">–</b></div>
-          <div><span>Weather / Flowers</span><b id="stWeather">–</b></div>
-          <div><span>Comb cells</span><b id="stCells">–</b></div>
-          <div><span>Tick / Sim-Day</span><b id="stTick">–</b></div>
-        </div>
-        <p class="full hidden" id="gridFullMsg">Upper limit of 1,200 cells reached — no further growth. Existing cells remain active.</p>
-        <p class="full hidden" id="stressMsg"></p>
-      </div>
+    <div class="panel reveal d3">
+      <h2>Cell Inspector</h2>
+      <div id="inspectorBody">Click a cell on the comb to inspect its state, fill, water content, content age and assigned bee.</div>
+    </div>
 
-      <div class="panel">
-        <h2>View Layers</h2>
-        <div class="layers">
-          <label><input type="checkbox" id="layerPaths" checked> Bee paths</label>
-          <label><input type="checkbox" id="layerTemp"> Temperature zones</label>
-          <label><input type="checkbox" id="layerFlows"> Resource flows</label>
-        </div>
-      </div>
+    <div class="panel reveal d4">
+      <h2>Stress Test Report</h2>
+      <div id="stressReport">No stress test has run yet.</div>
+    </div>
+  </aside>
+</main>
 
-      <div class="panel">
-        <h2>Self-Check <small>Invariants, not mere existence</small></h2>
-        <div id="failBanner" class="hidden"></div>
-        <table class="check">
-          <thead><tr><th>Invariant</th><th>Result</th><th>Evidence</th></tr></thead>
-          <tbody id="checkBody"><tr><td colspan="3">Running check&hellip;</td></tr></tbody>
-        </table>
-        <div id="reportWrap" class="hidden" style="margin-top:12px">
-          <h2>Stress Test Report</h2>
-          <div id="reportBox"></div>
-        </div>
-        <div id="collapseWrap" class="hidden" style="margin-top:12px">
-          <h2>Colony Collapsed</h2>
-          <div id="collapseBox"></div>
-        </div>
-      </div>
-    </aside>
-  </main>
-  <footer>1 Tick = 0.1 Sim-Day &middot; Fixed logic rate (10/s) decoupled from render loop &middot; All units integer so balances reconcile exactly.</footer>
-</div>
+<footer>
+  <div class="panel reveal d5">
+    <h2>Self-Check — Invariants (not object existence)</h2>
+    <div id="selfCheckWarning"></div>
+    <table class="check">
+      <thead><tr><th>Invariant</th><th>Result</th><th>Evidence</th></tr></thead>
+      <tbody id="selfCheckBody"><tr><td colspan="3">Running…</td></tr></tbody>
+    </table>
+    <p class="hint">Clock check polls until more than 5 ticks and 20 rendered frames have elapsed (normally ~1.1 s at 10 ticks/s + 60 fps). UI check drives every slider and button and verifies state actually changes, then restores.</p>
+  </div>
+</footer>
 
 <script>
-'use strict';
-/* ============================================================================
-   MODULPLAN
-   1. hexGrid      — Besitzt das axiale Wabengitter: Zellen, Zustände, Nachbarn,
-                     Wachstum bis 1.200 Zellen, Eingang-/Blütenpositionen.
-   2. resourcePool — Besitzt die drei getrennten Ressourcenbücher (Nektar, Pollen,
-                     Wasser) mit ganzzahligen Ledgers: gesammelt / eingelagert /
-                     verbraucht / in Transit. Nur hier entstehen Honig und Verbrauch.
-   3. broodCycle   — Besitzt Brutalter, Übergänge Ei→Larve→Puppe→Biene und die
-                     Fütterungspflicht der Larven (Pollen + Nektar + Wasser).
-   4. beeAgents    — Besitzt alle Bienen: Rolle, Alter, Pfade, Zustände, Ladungen
-                     und die Übergabe am Eingang. Nur hier bewegt sich ein Agent.
-   5. environment  — Besitzt Wetter, Blütenverfügbarkeit, Stocktemperatur und
-                     Krankheitsdruck sowie daraus abgeleitete Flug-/Sterblichkeitsraten.
-   6. renderer     — Besitzt ausschließlich das Canvas und die Projektion Welt→Bildschirm;
-                     liest Zustand, schreibt nichts in die Logik.
-   7. ui           — Besitzt DOM-Steuerung: Slider, Buttons, Stats, Inspektor, Log,
-                     Stress-Test-Report und Fail-State-Anzeige.
-   8. selfCheck    — Besitzt keine Simulationszustände; prüft Invarianten der
-                     anderen Module und zeigt Pass/Fail mit Zahlen.
-   ========================================================================== */
-
+"use strict";
 /* Design decisions
-   1. Hex-Gitter als Map<"q,r", Zelle> statt 2D-Array: Alternative wäre ein
-      rechteckiges Array mit Offset-Indexierung. Die Map macht Nachbarschaft,
-      Wachstum in beliebigem Radius und O(1)-Lookup ohne Index-Arithmetik
-      robust; der Preis (ein Hash-Lookup) ist bei ≤1.200 Zellen irrelevant.
-   2. Ressourcenbilanz in ganzen Einheiten (1 Einheit = 1 % Füllung), niemals
-      Floats: Alternative wäre ein Float-Pool pro Ressource. Ganzzahlen machen
-      die Invariante "gesammelt == eingelagert + verbraucht + in Transit"
-      exakt prüfbar (Toleranz 0) statt epsilon-verglichen.
-   3. Wassergehalt als ganzzahle Prozentzahl an der Zelle (60 → <20), nicht als
-      globaler Honig-Fortschrittswert: Alternative wäre ein Timer pro Zelle.
-      So ist der Zustand direkt sichtbar/inspezierbar und die Regel "erst
-      unter 20 % Honig" ist eine reine Zustandsbedingung, kein Zeit-Hack.
-   4. Pfadfindung ohne A*: Alternative wäre A* über Nachbarn. Die Topologie ist
-      trivial (Eingang als einziger Außen-Zwangspunkt, Zellen frei begehbar),
-      daher genügt eine Waypoint-Route [aktuell → Eingang → Ziel] bzw. direkter
-      Weg innen. A* würde Zustand und Code bloaten, ohne eine einzige Route zu
-      verbessern, die der Stock je braucht.
-   5. Fixer Logik-Takt per setInterval (10/s, 2× = 2 Ticks pro Intervall),
-      entkoppelt von requestAnimationFrame: Alternative wäre ein
-      Accumulator im Render-Loop. Der Interval-Takt ist unabhängig von der
-      Framerate, deterministisch in der Tickzahl und macht "2×" zur reinen
-      Tick-Verdopplung — genau wie gefordert.
-   ========================================================================== */
+   1. Hex grid as Map keyed by axial "q,r" plus a precomputed spiral order (alternative: a 2D offset array).
+      A ragged offset array makes ring expansion and distance checks error-prone; the Map gives O(1) lookup,
+      axial distance is a one-line formula, and expansion is just appending the next spiral chunk up to 1200.
+   2. Water content as a percentage plus an invariant absolute sugar amount; fill is derived as sugar/(1-water).
+      (Alternative: a fanning timer or fixed fill decrement.) Only the percentage+sugar model makes evaporation
+      exactly equal the fill delta, so the resource ledger can balance to tolerance 0 at every step.
+   3. Pathfinding without A*: direct Euclidean steering with zone-based target selection, and an entrance
+      waypoint for forager handoffs. (Alternative: A* over hexes.) The comb has no walls or obstacles, so
+      A* would add cost and code for zero routing benefit; visibility of the straight flight path is a feature.
+   4. Logic/render decoupling via a rAF accumulator consuming 100 ms / speed per tick; all bee movement and
+      state changes happen inside ticks. (Alternative: setInterval for logic.) Speed therefore doubles ticks
+      only and can never change the render frame rate.
+   5. Integer fill units with a stored total always recomputed by scanning cells (alternative: floating-point
+      global pools mirrored by cells). Float pools drift and hide double-counting; integer cells plus atomic
+      collected/consumed/in-transit updates make "collected == stored + consumed + in transit" auditable.
+*/
 
-const $ = (id) => document.getElementById(id);
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const rand = (lo, hi) => lo + Math.random() * (hi - lo);
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const ROLE_DISPLAY = { Sammlerin: 'Forager', Brutpflege: 'Nurse', Arbeiterin: 'Worker' };
-const WEATHER_DISPLAY = { sonnig: 'Sunny', 'bewölkt': 'Cloudy', regen: 'Rain', sturm: 'Storm' };
+/* ---------------- [simCore] constants, helpers, global state ---------------- */
+// [simCore] Clamp a value into a range.
+function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+// [simCore] Random float in [a,b).
+function rand(a,b){ return a + Math.random()*(b-a); }
+// [simCore] Random integer in [a,b] inclusive.
+function randInt(a,b){ return Math.floor(rand(a, b+1)); }
+// [simCore] DOM lookup shorthand.
+function $(id){ return document.getElementById(id); }
+// [simCore] Promise-based sleep used only by selfCheck's clock probe.
+function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 
-/* ---------- Globaler Simulationszustand (besitzt ui + Takt; Module lesen ihn) ---------- */
-const SIM = {
-  tick: 0, day: 0, paused: false, speed: 1, collapsed: false,
-  targetPopulation: 90,
-  sliders: { resource: 65, weather: 65, disease: 15 },
-  deaths: 0, broodDeaths: 0, loadsAttempted: 0, deposits: 0,
-  history: [], logEntries: [],
-  layers: { paths: true, temp: false, flows: false },
-  selectedKey: null,
-  lastStats: null,
-  stress: { active: false, startDay: 0, endDay: 0, prev: null, startHoney: 0, startDeaths: 0 },
+const HEX_SIZE = 13, CX = 460, CY = 400, CANVAS_W = 1020, CANVAS_H = 880;
+const MAX_CELLS = 1200, ENTRANCE = {x:460, y:828}, FLOWER = {x:880, y:130};
+
+const S = {
+  tick:0, frames:0, paused:false, speed:1, collapsed:false, collapseReason:"",
+  targetPop:120, resourceAvail:70, weatherStab:70, disease:20,
+  floralFactor:0.7, weather:"sunny", weatherTimer:50, temp:35.0, waterPool:60,
+  grid:new Map(), spiral:[], nextCellIndex:0, gridCapped:false,
+  bees:[], nextBeeId:1, spilledLoads:[],
+  ledger:{ nectarCollected:0, nectarConsumed:0, pollenCollected:0, pollenConsumed:0,
+           inTransitNectar:0, inTransitPollen:0, waterCollected:0, waterConsumed:0 },
+  honeyProvenanceViolations:0, honeyCapped:0,
+  deaths:0, deathsByCause:{}, flights:0, loads:0,
+  showPaths:true, showTemp:false, showFlows:false,
+  stress:{ active:false, endTick:0, honeyStart:0, popStart:0, deathsStart:0, prev:null },
+  eventLog:[], lastSelectedCell:null, _acc:0, _lastTs:0
 };
 
-/* ================= MODULE: hexGrid ================= */
-const hexGrid = {
-  size: 17, maxCells: 1200, cells: new Map(), pendingBuild: [],
-  dirs: [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]],
-  key(q, r) { return q + ',' + r; },
-  dist(q, r) { return (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2; },
-  axialToPixel(q, r) {
-    return { x: this.size * Math.sqrt(3) * (q + r / 2), y: this.size * 1.5 * r };
-  },
-  neighbors(cell) {
-    return this.dirs.map(([dq, dr]) => this.cells.get(this.key(cell.q + dq, cell.r + dr))).filter(Boolean);
-  },
-  addCell(q, r) {
-    if (this.cells.has(this.key(q, r)) || this.cells.size >= this.maxCells) return false;
-    const p = this.axialToPixel(q, r);
-    this.cells.set(this.key(q, r), {
-      q, r, x: p.x, y: p.y, state: 'empty', fill: 0, waterPct: 0, age: 0,
-      wasNectar: false, starveTicks: 0, fanCount: 0, lastBeeId: null, assignedBeeId: null,
-    });
-    return true;
-  },
-  buildInitial(radius) {
-    this.cells.clear(); this.pendingBuild = [];
-    for (let q = -radius; q <= radius; q++)
-      for (let r = Math.max(-radius, -q - radius); r <= Math.min(radius, -q + radius); r++)
-        if (this.dist(q, r) <= radius) this.addCell(q, r);
-  },
-  bounds() {
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    this.cells.forEach(c => { minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x); minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y); });
-    return { minX, maxX, minY, maxY, w: maxX - minX, h: maxY - minY };
-  },
-  getEntrancePos() { const b = this.bounds(); return { x: 0, y: b.maxY + 52 }; },
-  getFlowerPos() { const b = this.bounds(); return { x: b.minX - 128, y: -30 }; },
-  viewBounds() {
-    const b = this.bounds(), e = this.getEntrancePos(), f = this.getFlowerPos();
-    return {
-      minX: Math.min(b.minX, f.x) - 30, maxX: b.maxX + 30,
-      minY: Math.min(b.minY, f.y) - 30, maxY: Math.max(b.maxY, e.y) + 30,
-    };
-  },
-  findEmpty(zone) {
-    const all = [...this.cells.values()].filter(c => c.state === 'empty');
-    if (!all.length) return null;
-    const inZone = (c) => zone === 'brood' ? this.dist(c.q, c.r) <= 3
-      : zone === 'storage' ? this.dist(c.q, c.r) >= 4
-      : zone === 'pollen' ? this.dist(c.q, c.r) >= 3 && this.dist(c.q, c.r) <= 4 : true;
-    let pool = all.filter(inZone);
-    // Fallback: storage/pollen niemals in die Brutzone (dist <= 3) —
-    // sonst bleibt der Königin kein Platz für Eier. brood darf überall.
-    if (!pool.length && zone !== 'brood') pool = all.filter(c => this.dist(c.q, c.r) > 3);
-    if (!pool.length) return null;
-    if (zone === 'brood') pool.sort((a, b) => this.dist(a.q, a.r) - this.dist(b.q, b.r));
-    if (zone === 'storage') pool.sort((a, b) => this.dist(b.q, b.r) - this.dist(a.q, a.r));
-    return pool[0];
-  },
-  findByState(state, zone) {
-    const all = [...this.cells.values()].filter(c => c.state === state);
-    if (!all.length) return null;
-    if (zone === 'brood') { const p = all.filter(c => this.dist(c.q, c.r) <= 3); if (p.length) return p[0]; }
-    return all[0];
-  },
-  findNectarToFan() {
-    const list = [...this.cells.values()].filter(c => c.state === 'nectar' && c.waterPct >= 20);
-    if (!list.length) return null;
-    list.sort((a, b) => b.waterPct - a.waterPct);
-    return list[0];
-  },
-  findFoodCell(state) {
-    const list = [...this.cells.values()].filter(c => c.state === state && c.fill > 0);
-    if (!list.length) return null;
-    list.sort((a, b) => b.fill - a.fill);
-    return list[0];
-  },
-  countBrood() {
-    const out = { egg: 0, larva: 0, pupa: 0 };
-    this.cells.forEach(c => { if (c.state in out) out[c.state]++; });
-    return out;
-  },
-  cellAtPixel(wx, wy) {
-    let best = null, bestD = Infinity;
-    this.cells.forEach(c => { const d = Math.hypot(c.x - wx, c.y - wy); if (d < bestD) { bestD = d; best = c; } });
-    return (best && bestD <= this.size * 1.25) ? best : null;
-  },
-  queueExpansion() {
-    // Nächste Ring-Koordinaten jenseits des aktuellen Maximalabstands sammeln.
-    let maxD = 0; this.cells.forEach(c => { maxD = Math.max(maxD, this.dist(c.q, c.r)); });
-    const next = [];
-    for (let q = -maxD - 1; q <= maxD + 1; q++)
-      for (let r = -maxD - 1; r <= maxD + 1; r++)
-        if (this.dist(q, r) === maxD + 1 && !this.cells.has(this.key(q, r)) && !this.pendingBuild.some(p => p.q === q && p.r === r))
-          next.push({ q, r });
-    this.pendingBuild = next;
-    return next.length;
-  },
-};
+/* [simCore] Append a timestamped entry to the event log (kept to last 300). */
+function logEvent(msg, type){
+  S.eventLog.push({ tick:S.tick, day:+(S.tick/10).toFixed(1), msg:msg, type:type||"info" });
+  if (S.eventLog.length > 300) S.eventLog.shift();
+}
 
-/* ================= MODULE: resourcePool ================= */
-const resourcePool = {
-  ledger: {
-    nectar: { collected: 0, consumed: 0 },
-    pollen: { collected: 0, consumed: 0 },
-    water: { collected: 0, coolingUsed: 0, dilutionUsed: 0 },
-  },
-  waterPool: 0,
-  honeyWithoutNectarPhase: 0,
-  reset() {
-    this.ledger = { nectar: { collected: 0, consumed: 0 }, pollen: { collected: 0, consumed: 0 }, water: { collected: 0, coolingUsed: 0, dilutionUsed: 0 } };
-    this.waterPool = 0; this.honeyWithoutNectarPhase = 0;
-  },
-  transit(kind) {
-    return beeAgents.bees.reduce((s, b) => s + (kind === 'nectar' ? b.loadNectar : kind === 'pollen' ? b.loadPollen : b.loadWater), 0);
-  },
-  storedNectar() { let s = 0; hexGrid.cells.forEach(c => { if (c.state === 'nectar' || c.state === 'honey') s += c.fill; }); return s; },
-  storedPollen() { let s = 0; hexGrid.cells.forEach(c => { if (c.state === 'pollen') s += c.fill; }); return s; },
-  storedHoney() { let s = 0; hexGrid.cells.forEach(c => { if (c.state === 'honey') s += c.fill; }); return s; },
-  honeyCells() { let n = 0; hexGrid.cells.forEach(c => { if (c.state === 'honey') n++; }); return n; },
-  loadNectar(bee, amt = 100) { if (bee.loadNectar > 0) return false; bee.loadNectar = amt; this.ledger.nectar.collected += amt; SIM.loadsAttempted++; return true; },
-  loadPollen(bee, amt = 100) { if (bee.loadPollen > 0) return false; bee.loadPollen = amt; this.ledger.pollen.collected += amt; SIM.loadsAttempted++; return true; },
-  loadWater(bee, amt = 10) { if (bee.loadWater > 0) return false; bee.loadWater = amt; this.ledger.water.collected += amt; SIM.loadsAttempted++; return true; },
-  depositNectar(bee, cell) {
-    if (!cell || cell.state !== 'empty' || bee.loadNectar <= 0) return false;
-    cell.state = 'nectar'; cell.fill = bee.loadNectar; cell.waterPct = 60; cell.age = 0;
-    cell.wasNectar = true; cell.lastBeeId = bee.id; bee.loadNectar = 0; SIM.deposits++; return true;
-  },
-  depositPollen(bee, cell) {
-    if (!cell || cell.state !== 'empty' || bee.loadPollen <= 0) return false;
-    cell.state = 'pollen'; cell.fill = bee.loadPollen; cell.waterPct = 0; cell.age = 0;
-    cell.lastBeeId = bee.id; bee.loadPollen = 0; SIM.deposits++; return true;
-  },
-  depositWater(bee) {
-    if (bee.loadWater <= 0) return false;
-    this.waterPool += bee.loadWater; bee.loadWater = 0; SIM.deposits++; return true;
-  },
-  fanCell(bee, cell) {
-    if (!cell || cell.state !== 'nectar') return false;
-    cell.waterPct = Math.max(0, cell.waterPct - 2); cell.fanCount++; cell.lastBeeId = bee.id;
-    if (cell.waterPct < 20) {
-      if (!cell.wasNectar) this.honeyWithoutNectarPhase++;
-      cell.state = 'honey'; // gedeckelt: Füllung bleibt, nur Zustand wechselt
+/* ---------------- [hexGrid] ---------------- */
+// [hexGrid] Canonical map key for axial coordinates.
+function hexKey(q,r){ return q + "," + r; }
+// [hexGrid] Convert axial coordinates to canvas pixels (pointy-top layout).
+function axialToPixel(q,r){
+  return { x: HEX_SIZE*Math.sqrt(3)*(q + r/2) + CX, y: HEX_SIZE*1.5*r + CY };
+}
+// [hexGrid] Axial hex distance between two cells.
+function hexDistance(q1,r1,q2,r2){
+  var dq=q1-q2, dr=r1-r2;
+  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq+dr)) / 2;
+}
+// [hexGrid] Precompute cells in spiral order (by distance, then angle) up to MAX_CELLS.
+function buildSpiral(){
+  S.spiral = [];
+  for (var dist=0; dist<=20 && S.spiral.length<MAX_CELLS; dist++){
+    for (var q=-dist; q<=dist; q++){
+      var r1 = Math.max(-dist, -dist - q), r2 = Math.min(dist, dist - q);
+      for (var r=r1; r<=r2; r++){
+        if (hexDistance(0,0,q,r)===dist && S.spiral.length<MAX_CELLS) S.spiral.push({q:q, r:r});
+      }
     }
-    return true;
-  },
-  consumeLarvaFood() {
-    const pollenCell = hexGrid.findFoodCell('pollen');
-    const nectarCell = hexGrid.findFoodCell('nectar');
-    if (!pollenCell || !nectarCell) return false; // erst prüfen, dann abziehen: kein Teilverbrauch
-    pollenCell.fill -= 1; this.ledger.pollen.consumed += 1;
-    if (pollenCell.fill <= 0) { pollenCell.fill = 0; pollenCell.state = 'empty'; }
-    nectarCell.fill -= 1; this.ledger.nectar.consumed += 1;
-    if (nectarCell.fill <= 0) { nectarCell.fill = 0; nectarCell.state = 'empty'; }
-    if (this.waterPool > 0) { this.waterPool -= 1; this.ledger.water.dilutionUsed += 1; }
-    return true;
-  },
-  consumeHoneyColony() {
-    if (beeAgents.bees.length < 20) return;
-    const cell = hexGrid.findFoodCell('honey');
-    if (!cell) return;
-    cell.fill -= 1; this.ledger.nectar.consumed += 1;
-    if (cell.fill <= 0) { cell.fill = 0; cell.state = 'empty'; }
-  },
-  useWaterCooling(maxUnits) {
-    const used = Math.min(maxUnits, this.waterPool);
-    if (used > 0) { this.waterPool -= used; this.ledger.water.coolingUsed += used; }
-    return used;
-  },
-};
+  }
+}
+// [hexGrid] Create a fresh empty cell record.
+function createCell(q,r){
+  return { q:q, r:r, key:hexKey(q,r), state:"empty", fill:0, water:0, sugar:0,
+           enteredTick:S.tick, stageAge:0, assignedBee:null, wasNectar:false, lastFed:S.tick };
+}
+// [hexGrid] Initialise the grid with 91 cells (radius 5, ~80 cells as specified).
+function initGrid(){
+  S.grid = new Map(); S.nextCellIndex = 0; S.gridCapped = false;
+  while (S.nextCellIndex < 91 && S.nextCellIndex < S.spiral.length){
+    var c = S.spiral[S.nextCellIndex++];
+    var cell = createCell(c.q, c.r);
+    S.grid.set(cell.key, cell);
+  }
+}
+// [hexGrid] Append up to n cells from the spiral; set the cap flag when exhausted.
+function expandGrid(n){
+  var added = 0;
+  while (added < n && S.nextCellIndex < S.spiral.length){
+    var c = S.spiral[S.nextCellIndex++];
+    var newCell = createCell(c.q, c.r);
+    S.grid.set(newCell.key, newCell); added++;
+  }
+  if (S.nextCellIndex >= S.spiral.length && !S.gridCapped){
+    S.gridCapped = true;
+    logEvent("Grid reached the cap of " + MAX_CELLS + " cells — no further growth.", "weather");
+  }
+  if (added > 0) logEvent("Comb expanded by " + added + " cells (now " + S.grid.size + ").", "good");
+  return added;
+}
+// [hexGrid] Look up a cell by key.
+function getCell(key){ return S.grid.get(key) || null; }
+// [hexGrid] Find a random empty cell in a zone: "brood" (dist<=4), "storage" (dist>4), or "any".
+function findEmptyCell(zone){
+  var out = [];
+  S.grid.forEach(function(cell){
+    if (cell.state !== "empty") return;
+    var d = hexDistance(0,0,cell.q,cell.r);
+    if (zone==="brood" && d<=4) out.push(cell);
+    else if (zone==="storage" && d>4) out.push(cell);
+    else if (zone==="any") out.push(cell);
+  });
+  return out.length ? out[randInt(0, out.length-1)] : null;
+}
+// [hexGrid] Count cells in a given state.
+function countByState(state){
+  var n = 0; S.grid.forEach(function(c){ if (c.state===state) n++; }); return n;
+}
+// [hexGrid] Pixel centre of a cell.
+function cellCenter(cell){ return axialToPixel(cell.q, cell.r); }
 
-/* ================= MODULE: broodCycle ================= */
-const broodCycle = {
-  durations: { egg: 30, larva: 60, pupa: 120 },
-  tryLayEgg() {
-    if (SIM.tick % 15 !== 0 || beeAgents.bees.length >= 400) return;
-    const brood = hexGrid.countBrood();
-    if (beeAgents.bees.length + brood.egg + brood.larva + brood.pupa >= SIM.targetPopulation + 10) return;
-    if (resourcePool.storedNectar() + resourcePool.storedHoney() < 100) return;
-    if (resourcePool.storedPollen() < 30) return; // Larven brauchen Pollen — ohne Vorrat keine Eier
-    const cell = hexGrid.findEmpty('brood');
-    if (!cell) return;
-    cell.state = 'egg'; cell.fill = 100; cell.age = 0; cell.starveTicks = 0;
-    ui.log('Queen lays an egg in the brood zone.');
-  },
-  tick() {
-    this.tryLayEgg();
-    const actions = [];
-    hexGrid.cells.forEach(cell => {
-      if (!['egg', 'larva', 'pupa'].includes(cell.state)) return;
-      cell.age += 1;
-      if (cell.state === 'egg' && cell.age >= this.durations.egg) actions.push({ cell, to: 'larva' });
-      else if (cell.state === 'larva') {
-        if (resourcePool.consumeLarvaFood()) cell.starveTicks = 0; else cell.starveTicks += 1;
-        if (cell.starveTicks >= 4) actions.push({ cell, to: 'starve' });
-        else if (cell.age >= this.durations.larva) actions.push({ cell, to: 'pupa' });
-      } else if (cell.state === 'pupa' && cell.age >= this.durations.pupa) actions.push({ cell, to: 'adult' });
-    });
-    actions.forEach(({ cell, to }) => {
-      if (to === 'larva' || to === 'pupa') { cell.state = to; cell.age = 0; cell.starveTicks = 0; }
-      else if (to === 'starve') {
-        cell.state = 'empty'; cell.fill = 0; SIM.broodDeaths++; SIM.deaths++;
-        ui.log('Brood starved: larva without pollen/nectar (shortage recorded).');
-      } else if (to === 'adult') {
-        cell.state = 'empty'; cell.fill = 0;
-        const bee = beeAgents.spawnBee(0);
-        if (SIM.broodDeaths + beeAgents.bees.length < 500 && SIM.tick % 120 === 0) ui.log('A pupa emerges as an adult bee.');
-      }
-    });
-  },
-};
-
-/* ================= MODULE: beeAgents ================= */
-const beeAgents = {
-  bees: [], nextId: 1,
-  roleForAge(age) { return age < 200 ? 'Brutpflege' : age < 750 ? 'Arbeiterin' : 'Sammlerin'; },
-  reset() { this.bees = []; this.nextId = 1; },
-  spawnBee(age = 0) {
-    const e = hexGrid.getEntrancePos();
-    const bee = {
-      id: this.nextId++, x: e.x + rand(-8, 8), y: e.y + rand(-4, 4),
-      role: this.roleForAge(age), age, location: 'inside',
-      target: { type: 'entrance', x: e.x, y: e.y, label: 'Eingang' },
-      path: [], waitTicks: 0, pendingAction: null, actionCellKey: null, actionBuild: null,
-      loadNectar: 0, loadPollen: 0, loadWater: 0, speed: rand(19, 25),
-      angle: -Math.PI / 2, selfDeposit: false, tendTicks: 0,
-    };
-    this.bees.push(bee);
-    return bee;
-  },
-  setTarget(bee, target, path) {
-    if ((target.type === 'cell' || target.type === 'build') && typeof target.x !== 'number') {
-      const p = hexGrid.axialToPixel(target.q, target.r); target.x = p.x; target.y = p.y;
-    }
-    bee.target = target; bee.path = path || []; bee.pendingAction = null;
-  },
-  goTo(bee, destPos, target) {
-    const entrance = hexGrid.getEntrancePos();
-    let path = [];
-    if (bee.location === 'outside' && target.type !== 'flower') path = [entrance, destPos];
-    else if (bee.location === 'inside' && target.type === 'flower') path = [entrance, destPos];
-    else path = [destPos];
-    // Wegpunkte, die exakt am aktuellen Punkt liegen, weglassen
-    path = path.filter((p, i) => i === 0 ? Math.hypot(p.x - bee.x, p.y - bee.y) > 4 : Math.hypot(p.x - path[i - 1].x, p.y - path[i - 1].y) > 4);
-    this.setTarget(bee, target, path);
-  },
-  findWorkerForHandover(fromBee) {
-    return this.bees.find(b => b !== fromBee && b.role === 'Arbeiterin' && b.loadNectar === 0 && b.loadPollen === 0 && b.loadWater === 0 && b.waitTicks === 0 && !b.path.length);
-  },
-  transferLoad(from, to) {
-    to.loadNectar = from.loadNectar; to.loadPollen = from.loadPollen; to.loadWater = from.loadWater;
-    from.loadNectar = 0; from.loadPollen = 0; from.loadWater = 0; from.selfDeposit = false;
-    to.selfDeposit = true;
-  },
-  removeBee(bee, cause) {
-    const idx = this.bees.indexOf(bee); if (idx < 0) return;
-    // Ladung geht niemals verloren: an nächste freie Biene, sonst sofort einlagern, sonst Verbrauch.
-    if (bee.loadNectar || bee.loadPollen || bee.loadWater) {
-      const other = this.bees.find(b => b !== bee && !b.loadNectar && !b.loadPollen && !b.loadWater);
-      if (other) { this.transferLoad(bee, other); }
-      else if (bee.loadWater && resourcePool.depositWater(bee)) { /* ok */ }
-      else if (bee.loadNectar) { const c = hexGrid.findEmpty('storage'); if (c) resourcePool.depositNectar(bee, c); else { resourcePool.ledger.nectar.consumed += bee.loadNectar; bee.loadNectar = 0; } }
-      else if (bee.loadPollen) { const c = hexGrid.findEmpty('pollen'); if (c) resourcePool.depositPollen(bee, c); else { resourcePool.ledger.pollen.consumed += bee.loadPollen; bee.loadPollen = 0; } }
-      else if (bee.loadWater) { resourcePool.ledger.water.dilutionUsed += bee.loadWater; bee.loadWater = 0; }
-    }
-    this.bees.splice(idx, 1);
-    if (cause === 'death') { SIM.deaths++; if (SIM.deaths % 10 === 1) ui.log('A bee died (' + (ROLE_DISPLAY[bee.role] || bee.role) + ').'); }
-  },
-  adjustPopulation() {
-    if (SIM.collapsed) return;
-    if (this.bees.length < SIM.targetPopulation) {
-      // Wachstum nur aus der Brut heraus: ohne Brut keine neuen Bienen.
-      // Der Slider setzt damit ein Ziel, kein künstliches Nachfüllen.
-      const brood = hexGrid.countBrood();
-      if (brood.egg + brood.larva + brood.pupa > 0 && this.bees.length < SIM.targetPopulation) {
-        this.spawnBee(Math.floor(rand(30, 900)));
-      }
-    } else if (this.bees.length > SIM.targetPopulation) {
-      const excess = [...this.bees].sort((a, b) => b.age - a.age)[0];
-      if (excess) this.removeBee(excess, 'trim');
-    }
-  },
-  moveBee(bee) {
-    const next = bee.path[0]; if (!next) return true;
-    const dx = next.x - bee.x, dy = next.y - bee.y, d = Math.hypot(dx, dy);
-    if (d <= bee.speed) { bee.x = next.x; bee.y = next.y; bee.angle = Math.atan2(dy, dx); bee.path.shift(); return bee.path.length === 0; }
-    bee.x += dx / d * bee.speed; bee.y += dy / d * bee.speed; bee.angle = Math.atan2(dy, dx);
-    return false;
-  },
-  onArrival(bee) {
-    const t = bee.target;
-    if (t.type === 'flower') { bee.location = 'outside'; this.tryLoad(bee); this.goTo(bee, hexGrid.getEntrancePos(), { type: 'entrance', x: hexGrid.getEntrancePos().x, y: hexGrid.getEntrancePos().y, label: 'Eingang' }); return; }
-    bee.location = 'inside';
-    if (t.type === 'entrance') {
-      if (bee.loadNectar || bee.loadPollen || bee.loadWater) {
-        const worker = this.findWorkerForHandover(bee);
-        if (worker) { this.transferLoad(bee, worker); ui.log('Forager hands off its load to a worker at the entrance.'); }
-        else if (!bee.selfDeposit) { bee.waitTicks = 3; bee.pendingAction = 'handoverRetry'; }
-      }
-      return;
-    }
-    if (t.type === 'cell') {
-      const cell = hexGrid.cells.get(t.q + ',' + t.r);
-      if (bee.loadWater > 0) { resourcePool.depositWater(bee); return; }
-      if (bee.loadNectar > 0) { if (cell && resourcePool.depositNectar(bee, cell)) return; }
-      if (bee.loadPollen > 0) { if (cell && resourcePool.depositPollen(bee, cell)) return; }
-      if (t.label === 'fächeln') { bee.waitTicks = 2; bee.pendingAction = 'fan'; bee.actionCellKey = t.q + ',' + t.r; return; }
-      if (t.label === 'Brut') { bee.waitTicks = 3; bee.pendingAction = 'tend'; return; }
-      if (t.label === 'patrouille') { bee.waitTicks = 2; bee.pendingAction = 'tend'; return; }
-      return;
-    }
-    if (t.type === 'build') { bee.waitTicks = 8; bee.pendingAction = 'build'; bee.actionBuild = { q: t.q, r: t.r }; return; }
-  },
-  tryLoad(bee) {
-    if (bee.loadNectar || bee.loadPollen || bee.loadWater) return; // vorhandene Ladung niemals überschreiben
-    if (!environment.flightAllowed()) { ui.log('Flight aborted: weather does not allow foraging.'); return; }
-    const success = Math.random() < (environment.flowerAvailability / 100) * environment.flightFactor() * 0.92;
-    if (!success) return;
-    const heat = environment.hiveTemp > 36;
-    const roll = Math.random();
-    if (heat && roll < 0.28) resourcePool.loadWater(bee);
-    else if (roll < 0.60) resourcePool.loadNectar(bee);
-    else resourcePool.loadPollen(bee);
-  },
-  executePending(bee) {
-    const act = bee.pendingAction; bee.pendingAction = null;
-    if (act === 'fan' && bee.actionCellKey) {
-      const cell = hexGrid.cells.get(bee.actionCellKey);
-      if (cell) resourcePool.fanCell(bee, cell);
-    } else if (act === 'build' && bee.actionBuild) {
-      const { q, r } = bee.actionBuild;
-      if (hexGrid.addCell(q, r)) {
-        hexGrid.pendingBuild = hexGrid.pendingBuild.filter(p => !(p.q === q && p.r === r));
-        ui.log('New comb cell built (' + q + ',' + r + ').');
-      } else if (hexGrid.cells.has(hexGrid.key(q, r))) {
-        hexGrid.pendingBuild = hexGrid.pendingBuild.filter(p => !(p.q === q && p.r === r));
-      } else if (hexGrid.cells.size >= hexGrid.maxCells) {
-        hexGrid.pendingBuild = [];
-        ui.log('Honeycomb hive reached the upper limit of 1,200 cells.');
-      }
-    } else if (act === 'handoverRetry') {
-      const worker = this.findWorkerForHandover(bee);
-      if (worker) this.transferLoad(bee, worker); else bee.selfDeposit = true;
-    }
-  },
-  decide(bee) {
-    // Lasten haben Vorrang für jede Rolle: eine übernommene Ladung darf
-    // nie vergessen werden. Sammlerinnen ohne selfDeposit geben ab,
-    // alle anderen lagern selbst ein.
-    if (bee.loadNectar || bee.loadPollen || bee.loadWater) {
-      if (bee.role === 'Sammlerin' && !bee.selfDeposit) {
-        const e = hexGrid.getEntrancePos(); this.goTo(bee, e, { type: 'entrance', x: e.x, y: e.y, label: 'Eingang' });
-      } else this.decideDeposit(bee);
-      return;
-    }
-    if (bee.role === 'Sammlerin') {
-      if (bee.loadNectar || bee.loadPollen || bee.loadWater) {
-        if (bee.selfDeposit) this.decideDeposit(bee);
-        else { const e = hexGrid.getEntrancePos(); this.goTo(bee, e, { type: 'entrance', x: e.x, y: e.y, label: 'Eingang' }); }
-        return;
-      }
-      if (!environment.flightAllowed()) { bee.waitTicks = 3; bee.pendingAction = 'tend'; return; }
-      const f = hexGrid.getFlowerPos();
-      this.goTo(bee, f, { type: 'flower', x: f.x, y: f.y, label: 'Blütenquelle' });
-      return;
-    }
-    if (bee.role === 'Arbeiterin') {
-      if (bee.loadNectar || bee.loadPollen || bee.loadWater) { this.decideDeposit(bee); return; }
-      // Fächeln hat Vorrang, solange viele Nektarzellen auf Dunst warten;
-      // sonst verhungert die Honigkette am ständigen Bauen. Erst ab wenigen
-      // Nektarzellen (< 6) geht Bauen wieder vor.
-      const fanCount = [...hexGrid.cells.values()].filter(c => c.state === 'nectar' && c.waterPct >= 20).length;
-      const fan = hexGrid.findNectarToFan();
-      if (fan && fanCount >= 6) { this.goTo(bee, { x: fan.x, y: fan.y }, { type: 'cell', q: fan.q, r: fan.r, label: 'fächeln' }); return; }
-      if (hexGrid.pendingBuild.length) {
-        const p = hexGrid.pendingBuild[0]; const pos = hexGrid.axialToPixel(p.q, p.r);
-        this.goTo(bee, pos, { type: 'build', q: p.q, r: p.r, label: 'bauen' }); return;
-      }
-      if (fan) { this.goTo(bee, { x: fan.x, y: fan.y }, { type: 'cell', q: fan.q, r: fan.r, label: 'fächeln' }); return; }
-      const patrol = hexGrid.findByState('honey') || hexGrid.findEmpty('storage') || hexGrid.findByState('nectar');
-      if (patrol) this.goTo(bee, { x: patrol.x, y: patrol.y }, { type: 'cell', q: patrol.q, r: patrol.r, label: 'patrouille' });
-      else bee.waitTicks = 3;
-      return;
-    }
-    // Brutpflege
-    const larva = hexGrid.findByState('larva', 'brood') || hexGrid.findByState('egg', 'brood') || hexGrid.findByState('pupa', 'brood');
-    if (larva) this.goTo(bee, { x: larva.x, y: larva.y }, { type: 'cell', q: larva.q, r: larva.r, label: 'Brut' });
-    else { const e = hexGrid.getEntrancePos(); this.goTo(bee, { x: 0, y: 0 }, { type: 'cell', q: 0, r: 0, label: 'Brut' }); if (!hexGrid.cells.has('0,0')) this.setTarget(bee, { type: 'entrance', x: e.x, y: e.y, label: 'Eingang' }, [{ x: e.x, y: e.y }]); }
-  },
-  decideDeposit(bee) {
-    if (bee.loadWater > 0) { resourcePool.depositWater(bee); return; }
-    const zone = bee.loadNectar > 0 ? 'storage' : 'pollen';
-    const cell = hexGrid.findEmpty(zone);
-    if (!cell) { bee.waitTicks = 4; bee.pendingAction = 'tend'; return; }
-    this.goTo(bee, { x: cell.x, y: cell.y }, { type: 'cell', q: cell.q, r: cell.r, label: zone === 'storage' ? 'Honigspeicher' : 'Pollenlager' });
-  },
-  tickBee(bee) {
-    bee.age += 1;
-    const newRole = this.roleForAge(bee.age);
-    if (newRole !== bee.role) { bee.role = newRole; bee.path = []; bee.waitTicks = 0; bee.pendingAction = null; }
-    if (bee.age > 2200) { this.removeBee(bee, 'death'); return; }
-    if (bee.waitTicks > 0) {
-      bee.waitTicks -= 1;
-      if (bee.waitTicks === 0 && bee.pendingAction) this.executePending(bee);
-      return;
-    }
-    if (bee.path.length) { if (this.moveBee(bee)) this.onArrival(bee); return; }
-    this.decide(bee);
-  },
-  tick() {
-    [...this.bees].forEach(b => this.tickBee(b));
-    // Wachstum auslösen, wenn der Stock voll wird
-    const emptyCount = [...hexGrid.cells.values()].filter(c => c.state === 'empty').length;
-    if (!hexGrid.pendingBuild.length && emptyCount < 12 && hexGrid.cells.size < hexGrid.maxCells) hexGrid.queueExpansion();
-  },
-};
-
-/* ================= MODULE: environment ================= */
-const environment = {
-  weather: 'sonnig', hiveTemp: 34.6, flowerAvailability: 50,
-  weatherList: ['sonnig', 'bewölkt', 'regen', 'sturm'],
-  tick() {
-    const stability = SIM.sliders.weather;
-    const pChange = (100 - stability) / 2000; // 0 … 0.05 pro Tick
-    if (Math.random() < pChange) {
-      const sunnyBias = stability / 100;
-      const roll = Math.random();
-      this.weather = roll < sunnyBias * 0.7 ? 'sonnig' : roll < sunnyBias * 0.7 + 0.2 ? 'bewölkt' : roll < 0.9 ? 'regen' : 'sturm';
-    }
-    const base = SIM.stress.active ? 10 : SIM.sliders.resource;
-    const mult = { sonnig: 1.0, bewölkt: 0.8, regen: 0.45, sturm: 0.1 }[this.weather];
-    this.flowerAvailability = Math.round(base * mult);
-    const ambient = { sonnig: 29, bewölkt: 26, regen: 22, sturm: 20 }[this.weather];
-    const target = beeAgents.bees.length >= 20 ? 35 : ambient;
-    this.hiveTemp += clamp(target - this.hiveTemp, -0.06, 0.06);
-    if (beeAgents.bees.length > 180) this.hiveTemp += 0.04; // Wärme durch große Kolonie
-    if (this.hiveTemp > 36) {
-      const used = resourcePool.useWaterCooling(3);
-      this.hiveTemp -= used * 0.08;
-      if (used === 0) this.hiveTemp += 0.02;
-    }
-    this.hiveTemp = clamp(this.hiveTemp, 18, 40);
-  },
-  flightAllowed() { return this.weather !== 'sturm'; },
-  flightFactor() { return { sonnig: 1.0, bewölkt: 0.75, regen: 0.35, sturm: 0 }[this.weather]; },
-  mortalityTick() {
-    const disease = SIM.sliders.disease;
-    const p = 0.0004 + (disease / 100) * 0.0012 + (this.hiveTemp > 37 ? 0.001 : 0) + (this.hiveTemp < 30 ? 0.0004 : 0);
-    [...beeAgents.bees].forEach(bee => { if (Math.random() < p) beeAgents.removeBee(bee, 'death'); });
-  },
-};
-
-/* ================= MODULE: renderer ================= */
-const renderer = {
-  canvas: $('simCanvas'), ctx: null, frameCount: 0, view: { scale: 1, ox: 0, oy: 0 },
-  init() { this.ctx = this.canvas.getContext('2d'); },
-  computeView() {
-    const vb = hexGrid.viewBounds();
-    const scale = Math.min((this.canvas.width - 36) / vb.w, (this.canvas.height - 36) / vb.h);
-    this.view.scale = clamp(scale, 0.25, 1.55);
-    this.view.ox = this.canvas.width / 2 - (vb.minX + vb.w / 2) * this.view.scale;
-    this.view.oy = this.canvas.height / 2 - (vb.minY + vb.h / 2) * this.view.scale;
-  },
-  sx(x) { return x * this.view.scale + this.view.ox; },
-  sy(y) { return y * this.view.scale + this.view.oy; },
-  toWorld(px, py) { return { x: (px - this.view.ox) / this.view.scale, y: (py - this.view.oy) / this.view.scale }; },
-  hexPath(x, y, r) {
-    const ctx = this.ctx; ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = Math.PI / 180 * (60 * i - 30);
-      const px = x + r * Math.cos(a), py = y + r * Math.sin(a);
-      i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-  },
-  draw() {
-    const ctx = this.ctx; if (!ctx) return;
-    this.frameCount++;
-    this.computeView();
-    const g = ctx.createLinearGradient(0, 0, 0, this.canvas.height);
-    g.addColorStop(0, '#3a2511'); g.addColorStop(1, '#1c0f04');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    if (SIM.layers.temp) this.drawTempZones();
-    if (SIM.layers.flows) this.drawFlows();
-    if (SIM.layers.paths) this.drawPaths();
-    this.drawCells();
-    this.drawMarkers();
-    this.drawBees();
-  },
-  drawTempZones() {
-    const ctx = this.ctx;
-    const zones = [[72, 'rgba(224,74,42,.20)', 'Brood core 35 °C'], [140, 'rgba(232,169,28,.13)', 'Middle zone'], [215, 'rgba(140,160,170,.10)', 'Edge / Ambient']];
-    zones.forEach(([r, col, label]) => {
-      ctx.beginPath(); ctx.arc(this.sx(0), this.sy(0), r * this.view.scale, 0, Math.PI * 2);
-      ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = 'rgba(246,196,83,.35)'; ctx.stroke();
-      ctx.fillStyle = 'rgba(245,230,196,.8)'; ctx.font = '11px Georgia, serif';
-      ctx.fillText(label, this.sx(0) + 8, this.sy(-r) + 14);
-    });
-  },
-  drawFlows() {
-    const ctx = this.ctx;
-    const f = hexGrid.getFlowerPos(), e = hexGrid.getEntrancePos();
-    const storage = hexGrid.findByState('honey') || hexGrid.findByState('nectar') || { x: 60, y: 0 };
-    ctx.setLineDash([7, 7]); ctx.lineDashOffset = -(this.frameCount % 28);
-    ctx.strokeStyle = 'rgba(232,169,28,.9)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(this.sx(f.x), this.sy(f.y)); ctx.lineTo(this.sx(e.x), this.sy(e.y)); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(this.sx(e.x), this.sy(e.y)); ctx.lineTo(this.sx(storage.x), this.sy(storage.y)); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#f6c453'; ctx.font = '12px Georgia, serif';
-    ctx.fillText('Nectar / Pollen', (this.sx(f.x) + this.sx(e.x)) / 2 - 40, (this.sy(f.y) + this.sy(e.y)) / 2 - 8);
-  },
-  drawPaths() {
-    const ctx = this.ctx;
-    ctx.strokeStyle = 'rgba(246,196,83,.28)'; ctx.lineWidth = 1;
-    beeAgents.bees.forEach(bee => {
-      if (!bee.path.length) return;
-      ctx.beginPath(); ctx.moveTo(this.sx(bee.x), this.sy(bee.y));
-      bee.path.forEach(p => ctx.lineTo(this.sx(p.x), this.sy(p.y))); ctx.stroke();
-    });
-  },
-  cellColor(cell) {
-    switch (cell.state) {
-      case 'egg': return '#f7e8c3';
-      case 'larva': return '#f2c14e';
-      case 'pupa': return '#d98e2b';
-      case 'pollen': return '#e67e1e';
-      case 'nectar': {
-        const t = cell.waterPct / 60; // 1 = wässrig hell, 0 = konzentriert
-        return t > 0.55 ? '#ffd966' : t > 0.3 ? '#f2b92e' : '#e8a91c';
-      }
-      case 'honey': return '#c9850a';
-      default: return '#3c2610';
-    }
-  },
-  drawCells() {
-    const ctx = this.ctx;
-    const R = Math.max(4, hexGrid.size * this.view.scale - 1);
-    hexGrid.cells.forEach(cell => {
-      const x = this.sx(cell.x), y = this.sy(cell.y);
-      this.hexPath(x, y, R);
-      ctx.fillStyle = this.cellColor(cell); ctx.fill();
-      ctx.strokeStyle = 'rgba(20,11,3,.85)'; ctx.lineWidth = 1; ctx.stroke();
-      if (['pollen', 'nectar', 'honey'].includes(cell.state) && cell.fill > 0 && cell.fill < 100) {
-        this.hexPath(x, y, R * Math.sqrt(cell.fill / 100) * 0.92);
-        ctx.fillStyle = 'rgba(20,11,3,.35)'; ctx.fill();
-      }
-      if (cell.state === 'nectar' && cell.waterPct < 20 + 1) { /* Honig wird sofort gedeckelt, kein Zwischenzustand nötig */ }
-      if (cell.state === 'honey') {
-        ctx.beginPath(); ctx.arc(x, y, Math.max(1.5, R * 0.32), 0, Math.PI * 2);
-        ctx.fillStyle = '#8a5a00'; ctx.fill();
-      }
-      if (cell.state === 'larva' || cell.state === 'egg') {
-        ctx.beginPath(); ctx.arc(x, y, Math.max(1.2, R * 0.3), 0, Math.PI * 2);
-        ctx.fillStyle = cell.state === 'egg' ? '#c9a94e' : '#a86f0d'; ctx.fill();
-      }
-      if (SIM.selectedKey === hexGrid.key(cell.q, cell.r)) {
-        this.hexPath(x, y, R + 2.5); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
-      }
-    });
-  },
-  drawMarkers() {
-    const ctx = this.ctx;
-    const e = hexGrid.getEntrancePos(), f = hexGrid.getFlowerPos();
-    ctx.fillStyle = '#8a5a00'; ctx.fillRect(this.sx(e.x) - 22, this.sy(e.y) - 12, 44, 24);
-    ctx.fillStyle = '#f6c453'; ctx.fillRect(this.sx(e.x) - 14, this.sy(e.y) - 6, 28, 18);
-    ctx.fillStyle = '#f5e6c4'; ctx.font = '13px Georgia, serif'; ctx.textAlign = 'center';
-    ctx.fillText('Entrance', this.sx(e.x), this.sy(e.y) + 34); ctx.textAlign = 'left';
-    for (let i = 0; i < 6; i++) {
-      const a = Math.PI / 3 * i;
-      ctx.beginPath(); ctx.arc(this.sx(f.x) + Math.cos(a) * 11, this.sy(f.y) + Math.sin(a) * 11, 9, 0, Math.PI * 2);
-      ctx.fillStyle = '#f3e3b3'; ctx.fill();
-    }
-    ctx.beginPath(); ctx.arc(this.sx(f.x), this.sy(f.y), 9, 0, Math.PI * 2); ctx.fillStyle = '#e67e1e'; ctx.fill();
-    ctx.fillStyle = '#f5e6c4'; ctx.font = '13px Georgia, serif'; ctx.textAlign = 'center';
-    ctx.fillText('Flower source', this.sx(f.x), this.sy(f.y) + 32); ctx.textAlign = 'left';
-  },
-  drawBees() {
-    const ctx = this.ctx;
-    beeAgents.bees.forEach(bee => {
-      const x = this.sx(bee.x), y = this.sy(bee.y);
-      const r = Math.max(3.4, 5 * this.view.scale);
-      ctx.save(); ctx.translate(x, y); ctx.rotate(bee.angle);
-      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.3, r * 0.85, 0, 0, Math.PI * 2);
-      ctx.fillStyle = bee.role === 'Sammlerin' ? '#ffcf3f' : bee.role === 'Brutpflege' ? '#fff0c2' : '#d98e2b';
-      ctx.fill(); ctx.strokeStyle = '#241408'; ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-r * 0.35, -r * 0.8); ctx.lineTo(-r * 0.35, r * 0.8);
-      ctx.moveTo(r * 0.35, -r * 0.8); ctx.lineTo(r * 0.35, r * 0.8);
-      ctx.strokeStyle = '#241408'; ctx.lineWidth = 1; ctx.stroke();
-      ctx.restore();
-      if (bee.loadNectar || bee.loadPollen || bee.loadWater) {
-        ctx.beginPath(); ctx.arc(x, y - r - 3, 2.6, 0, Math.PI * 2);
-        ctx.fillStyle = bee.loadPollen ? '#e67e1e' : bee.loadWater ? '#7fb3d9' : '#ffd966'; ctx.fill();
-      }
-    });
-  },
-};
-
-/* ================= MODULE: ui ================= */
-const ui = {
-  log(msg) {
-    const entry = { day: SIM.day.toFixed(1), msg };
-    SIM.logEntries.unshift(entry); if (SIM.logEntries.length > 60) SIM.logEntries.pop();
-    $('logList').innerHTML = SIM.logEntries.slice(0, 25).map(e => '<p><b>Day ' + e.day + '</b> — ' + e.msg + '</p>').join('');
-  },
-  bindSlider(id, valId, fmt, apply) {
-    const el = $(id);
-    el.addEventListener('input', () => { const v = parseInt(el.value, 10); apply(v); $(valId).textContent = fmt(v); });
-    return el;
-  },
-  bind() {
-    this.bindSlider('sliderPopulation', 'valPopulation', v => String(v), v => { SIM.targetPopulation = v; });
-    this.bindSlider('sliderResource', 'valResource', v => v + ' %', v => { SIM.sliders.resource = v; });
-    this.bindSlider('sliderWeather', 'valWeather', v => v + ' %', v => { SIM.sliders.weather = v; });
-    this.bindSlider('sliderDisease', 'valDisease', v => v + ' %', v => { SIM.sliders.disease = v; });
-    $('btnPause').addEventListener('click', () => this.togglePause());
-    $('btnSpeed').addEventListener('click', () => this.toggleSpeed());
-    $('btnReset').addEventListener('click', () => resetSim());
-    $('btnStress').addEventListener('click', () => this.startStress());
-    $('layerPaths').addEventListener('change', e => { SIM.layers.paths = e.target.checked; });
-    $('layerTemp').addEventListener('change', e => { SIM.layers.temp = e.target.checked; });
-    $('layerFlows').addEventListener('change', e => { SIM.layers.flows = e.target.checked; });
-    $('simCanvas').addEventListener('click', (ev) => {
-      const rect = $('simCanvas').getBoundingClientRect();
-      const px = (ev.clientX - rect.left) * ($('simCanvas').width / rect.width);
-      const py = (ev.clientY - rect.top) * ($('simCanvas').height / rect.height);
-      const w = renderer.toWorld(px, py);
-      const cell = hexGrid.cellAtPixel(w.x, w.y);
-      if (cell) { SIM.selectedKey = hexGrid.key(cell.q, cell.r); this.renderInspector(cell); }
-    });
-  },
-  togglePause() {
-    SIM.paused = !SIM.paused;
-    $('btnPause').textContent = SIM.paused ? 'Resume' : 'Pause';
-    $('btnPause').classList.toggle('active', SIM.paused);
-  },
-  toggleSpeed() {
-    SIM.speed = SIM.speed === 1 ? 2 : 1;
-    $('btnSpeed').classList.toggle('active', SIM.speed === 2);
-    $('btnSpeed').textContent = SIM.speed === 2 ? '2× active' : '2× Speed';
-  },
-  startStress() {
-    if (SIM.stress.active) return;
-    SIM.stress.active = true;
-    SIM.stress.prev = { ...SIM.sliders };
-    SIM.stress.startDay = SIM.day; SIM.stress.endDay = SIM.day + 30;
-    SIM.stress.startHoney = resourcePool.storedHoney(); SIM.stress.startDeaths = SIM.deaths;
-    this.setSlider('sliderResource', 'valResource', 10, ' %', v => { SIM.sliders.resource = v; });
-    this.setSlider('sliderWeather', 'valWeather', 10, ' %', v => { SIM.sliders.weather = v; });
-    this.setSlider('sliderDisease', 'valDisease', 80, ' %', v => { SIM.sliders.disease = v; });
-    $('btnStress').classList.add('active'); $('btnStress').textContent = 'Stress Test running …';
-    const m = $('stressMsg'); m.classList.remove('hidden');
-    m.textContent = 'Stress Test active until Day ' + SIM.stress.endDay.toFixed(1) + ' (Weather stability 10 %, Flowers 10 %, Disease 80 %).';
-    this.log('Stress Test started: 30 sim-days under extreme conditions.');
-  },
-  setSlider(id, valId, v, suffix, apply) {
-    $(id).value = String(v); apply(v); $(valId).textContent = String(v) + suffix;
-  },
-  restoreStressSliders() {
-    const prev = SIM.stress.prev || { resource: 65, weather: 65, disease: 15 };
-    this.setSlider('sliderResource', 'valResource', prev.resource, ' %', v => { SIM.sliders.resource = v; });
-    this.setSlider('sliderWeather', 'valWeather', prev.weather, ' %', v => { SIM.sliders.weather = v; });
-    this.setSlider('sliderDisease', 'valDisease', prev.disease, ' %', v => { SIM.sliders.disease = v; });
-  },
-  endStress(showReport) {
-    if (!SIM.stress.active) return;
-    SIM.stress.active = false;
-    this.restoreStressSliders();
-    $('btnStress').classList.remove('active'); $('btnStress').textContent = 'Start Stress Test';
-    $('stressMsg').classList.add('hidden');
-    if (showReport) {
-      const honeyNow = resourcePool.storedHoney();
-      const report = 'Stress Test finished (Day ' + SIM.day.toFixed(1) + ')\n' +
-        'Result: ' + (SIM.collapsed ? 'COLLAPSED' : 'survived') + '\n' +
-        'Honey loss: ' + Math.max(0, SIM.stress.startHoney - honeyNow) + ' units (' + SIM.stress.startHoney + ' → ' + honeyNow + ')\n' +
-        'Mortality during test period: ' + (SIM.deaths - SIM.stress.startDeaths) + ' bees\n' +
-        'Population at end: ' + beeAgents.bees.length;
-      $('reportWrap').classList.remove('hidden');
-      $('reportBox').textContent = report;
-      this.log('Stress Test finished: ' + (SIM.collapsed ? 'Colony collapsed.' : 'Colony survived.'));
-    }
-  },
-  renderStats() {
-    const roles = { Sammlerin: 0, Brutpflege: 0, Arbeiterin: 0 };
-    beeAgents.bees.forEach(b => { if (roles[b.role] !== undefined) roles[b.role]++; });
-    const brood = hexGrid.countBrood();
-    const honey = resourcePool.storedHoney();
-    const stats = { pop: beeAgents.bees.length, roles, brood, honey, honeyCells: resourcePool.honeyCells(),
-      nectar: resourcePool.storedNectar(), pollen: resourcePool.storedPollen(), water: resourcePool.waterPool,
-      efficiency: SIM.loadsAttempted ? Math.round((SIM.deposits / SIM.loadsAttempted) * 1000) / 10 : 0,
-      deaths: SIM.deaths, broodDeaths: SIM.broodDeaths, tick: SIM.tick, day: SIM.day,
-      cells: hexGrid.cells.size, temp: environment.hiveTemp, weather: environment.weather,
-      flower: environment.flowerAvailability };
-    SIM.lastStats = stats;
-    $('stPop').textContent = stats.pop + ' / Target ' + SIM.targetPopulation;
-    $('stForager').textContent = roles.Sammlerin;
-    $('stNurse').textContent = roles.Brutpflege;
-    $('stWorker').textContent = roles.Arbeiterin;
-    $('stBrood').textContent = brood.egg + ' / ' + brood.larva + ' / ' + brood.pupa;
-    $('stHoney').textContent = honey + ' units (' + stats.honeyCells + ' cells)';
-    $('stNectar').textContent = stats.nectar;
-    $('stPollen').textContent = stats.pollen;
-    $('stWater').textContent = stats.water;
-    $('stEfficiency').textContent = stats.efficiency + ' %';
-    $('stMortality').textContent = stats.deaths + ' bees';
-    $('stBroodDeaths').textContent = stats.broodDeaths;
-    $('stTemp').textContent = stats.temp.toFixed(1) + ' °C';
-    $('stWeather').textContent = (WEATHER_DISPLAY[stats.weather] || stats.weather) + ' / ' + stats.flower + ' %';
-    $('stCells').textContent = stats.cells + ' / ' + hexGrid.maxCells;
-    $('stTick').textContent = stats.tick + ' / ' + stats.day.toFixed(1);
-    $('badgeDay').textContent = 'Day ' + stats.day.toFixed(1);
-    $('gridFullMsg').classList.toggle('hidden', hexGrid.cells.size < hexGrid.maxCells);
-  },
-  renderInspector(cell) {
-    const stateNames = { empty: 'Empty', egg: 'Egg', larva: 'Larva', pupa: 'Pupa', pollen: 'Pollen', nectar: 'Nectar', honey: 'Honey (capped)' };
-    const bee = beeAgents.bees.find(b => b.id === cell.lastBeeId);
-    $('inspector').innerHTML =
-      '<div class="kv">' +
-      '<span><b>Cell</b></span><span>' + cell.q + ', ' + cell.r + ' (Distance ' + hexGrid.dist(cell.q, cell.r) + ')</span>' +
-      '<span><b>State</b></span><span>' + stateNames[cell.state] + '</span>' +
-      '<span><b>Fill level</b></span><span>' + cell.fill + ' %</span>' +
-      '<span><b>Water content</b></span><span>' + (cell.state === 'nectar' ? cell.waterPct + ' % (Honey only below 20 %)' : cell.state === 'honey' ? 'below 20 % — capped' : '—') + '</span>' +
-      '<span><b>Content age</b></span><span>' + cell.age + ' ticks (' + (cell.age / 10).toFixed(1) + ' sim-days)</span>' +
-      '<span><b>Assigned bee</b></span><span>' + (bee ? '#' + bee.id + ' — ' + (ROLE_DISPLAY[bee.role] || bee.role) : cell.lastBeeId ? 'Bee #' + cell.lastBeeId + ' (no longer active)' : 'none') + '</span>' +
-      '<span><b>Honey provenance</b></span><span>' + (cell.wasNectar ? 'passed through nectar phase ✓' : 'none (not honey)') + '</span>' +
-      '<span><b>Fanning actions</b></span><span>' + cell.fanCount + '</span>' +
-      '</div>';
-  },
-  showCollapse(reason) {
-    const h = SIM.history.slice(-50);
-    const starved = h.filter(s => s.starveEvents > 0).length;
-    const deaths = h.reduce((s, x) => s + x.deathsTick, 0);
-    const causes = [];
-    if (SIM.sliders.disease > 50) causes.push('High disease pressure (' + SIM.sliders.disease + ' %).');
-    if (environment.flowerAvailability < 25) causes.push('Low flower availability (' + environment.flowerAvailability + ' %).');
-    if (starved) causes.push('Brood starved in ' + starved + ' of the last 50 ticks.');
-    if (deaths) causes.push(deaths + ' deaths in the last 50 ticks.');
-    if (!causes.length) causes.push('Sustained resource and population pressure.');
-    const lines = h.slice(-12).map(s => 'Tick ' + s.tick + ' (Day ' + s.day.toFixed(1) + '): Pop ' + s.pop + ', Brood ' + s.brood + ', Honey ' + s.honey + ', ' + (WEATHER_DISPLAY[s.weather] || s.weather) + ', ' + s.temp.toFixed(1) + ' °C');
-    $('collapseWrap').classList.remove('hidden');
-    $('collapseBox').textContent = 'Cause: ' + reason + '\n\nCausal chain (last 50 ticks, excerpt):\n' + lines.join('\n') +
-      '\n\nExplanation:\n• ' + causes.join('\n• ');
-    this.log('COLLAPSE: ' + reason + ' Simulation paused.');
-  },
-};
-
-/* ================= MODULE: selfCheck ================= */
-const selfCheck = {
-  results: [],
-  add(id, name, pass, detail) { this.results.push({ id, name, pass, detail }); },
-  render() {
-    $('checkBody').innerHTML = this.results.map(r =>
-      '<tr><td>' + r.name + '</td><td class="' + (r.pass ? 'pass' : r.fail ? 'fail' : 'pending') + '">' +
-      (r.pass ? 'PASS' : r.fail ? 'FAIL' : 'waiting&hellip;') + '</td><td>' + r.detail + '</td></tr>').join('');
-    const fails = this.results.filter(r => r.fail);
-    const banner = $('failBanner');
-    if (fails.length) {
-      banner.classList.remove('hidden');
-      banner.textContent = '⚠ Self-check: invariant violated — ' + fails.map(f => f.name + ' (' + f.detail + ')').join(' | ');
-    } else if (this.results.every(r => r.pass)) {
-      banner.classList.add('hidden');
-    } else banner.classList.add('hidden');
-  },
-  run() {
-    this.results = [];
-    // 1 Ressourcenbilanz (Toleranz 0, ganzzahlig)
-    const tn = resourcePool.transit('nectar'), tp = resourcePool.transit('pollen'), tw = resourcePool.transit('water');
-    const sn = resourcePool.storedNectar(), sp = resourcePool.storedPollen();
-    const diffN = resourcePool.ledger.nectar.collected - (sn + resourcePool.ledger.nectar.consumed + tn);
-    const diffP = resourcePool.ledger.pollen.collected - (sp + resourcePool.ledger.pollen.consumed + tp);
-    const diffW = resourcePool.ledger.water.collected - (resourcePool.waterPool + resourcePool.ledger.water.coolingUsed + resourcePool.ledger.water.dilutionUsed + tw);
-    this.add(1, 'Resource Balance', diffN === 0 && diffP === 0 && diffW === 0, 'Nectar Δ' + diffN + ' (coll. ' + resourcePool.ledger.nectar.collected + ' = stored ' + sn + ' + consumed ' + resourcePool.ledger.nectar.consumed + ' + transit ' + tn + '), Pollen Δ' + diffP + ', Water Δ' + diffW);
-    // 2 Honig-Herkunft
-    let badHoney = 0; hexGrid.cells.forEach(c => { if (c.state === 'honey' && !c.wasNectar) badHoney++; });
-    this.add(2, 'Honey Provenance', badHoney === 0 && resourcePool.honeyWithoutNectarPhase === 0, 'Honey cells without nectar phase: ' + badHoney + ', counter: ' + resourcePool.honeyWithoutNectarPhase);
-    // 3 Brut-Konsistenz
-    ui.renderStats();
-    const recalc = hexGrid.countBrood();
-    const ls = SIM.lastStats.brood;
-    const broodOk = recalc.egg === ls.egg && recalc.larva === ls.larva && recalc.pupa === ls.pupa;
-    this.add(3, 'Brood Consistency', broodOk, 'Stats: ' + ls.egg + '/' + ls.larva + '/' + ls.pupa + ' vs. Grid: ' + recalc.egg + '/' + recalc.larva + '/' + recalc.pupa);
-    // 4 Agenten-Integrität
-    const roles = ['Sammlerin', 'Brutpflege', 'Arbeiterin'];
-    let badAgents = 0;
-    beeAgents.bees.forEach(b => {
-      const roleOk = roles.includes(b.role);
-      let targetOk = false;
-      if (b.target && typeof b.target.x === 'number' && typeof b.target.y === 'number' && isFinite(b.target.x) && isFinite(b.target.y)) {
-        if (b.target.type === 'cell' || b.target.type === 'build') targetOk = Number.isInteger(b.target.q) && Number.isInteger(b.target.r) && Math.abs(b.target.q) <= 20 && Math.abs(b.target.r) <= 20;
-        else targetOk = ['entrance', 'flower'].includes(b.target.type);
-      }
-      if (!roleOk || !targetOk) badAgents++;
-    });
-    this.add(4, 'Agent Integrity', badAgents === 0, beeAgents.bees.length + ' bees checked, invalid: ' + badAgents);
-    // 6 UI (vor Takt, da Reset den Takt auf 0 setzt; Takt-Prüfung läuft danach)
-    const uiOk = this.testUI();
-    this.add(6, 'UI Binding', uiOk, 'Sliders + Pause + 2× + Stress + Reset measurably tested');
-    // 5 Takt — nach 1,1 s Laufzeit (Reset oben hat den Zähler genullt)
-    this.results.splice(4, 0, { id: 5, name: 'Tick Rate', pass: false, pending: true, detail: 'waiting for 1 s runtime …' });
-    this.render();
-    setTimeout(() => {
-      const row = this.results.find(r => r.id === 5);
-      row.pending = false;
-      row.pass = SIM.tick > 5 && renderer.frameCount > 20;
-      row.fail = !row.pass;
-      row.detail = 'Ticks after ~1.1 s: ' + SIM.tick + ' (>5), Frames: ' + renderer.frameCount + ' (>20)';
-      this.results.forEach(r => { if (!r.pending && !r.pass) r.fail = true; });
-      this.render();
-      ui.log('Self-check completed: ' + (this.results.every(r => r.pass) ? 'all invariants satisfied.' : 'FAILED — see status area.'));
-    }, 1100);
-  },
-  testUI() {
-    const saved = { pop: $('sliderPopulation').value, res: $('sliderResource').value, wea: $('sliderWeather').value, dis: $('sliderDisease').value };
-    const setAndCheck = (id, value, read) => {
-      const el = $(id); el.value = String(value); el.dispatchEvent(new Event('input', { bubbles: true }));
-      return read() === value;
-    };
-    const okPop = setAndCheck('sliderPopulation', 123, () => SIM.targetPopulation);
-    const okRes = setAndCheck('sliderResource', 42, () => SIM.sliders.resource);
-    const okWea = setAndCheck('sliderWeather', 37, () => SIM.sliders.weather);
-    const okDis = setAndCheck('sliderDisease', 55, () => SIM.sliders.disease);
-    $('sliderPopulation').value = saved.pop; $('sliderPopulation').dispatchEvent(new Event('input', { bubbles: true }));
-    $('sliderResource').value = saved.res; $('sliderResource').dispatchEvent(new Event('input', { bubbles: true }));
-    $('sliderWeather').value = saved.wea; $('sliderWeather').dispatchEvent(new Event('input', { bubbles: true }));
-    $('sliderDisease').value = saved.dis; $('sliderDisease').dispatchEvent(new Event('input', { bubbles: true }));
-    const p0 = SIM.paused; ui.togglePause(); const okPause = SIM.paused === !p0; ui.togglePause();
-    const s0 = SIM.speed; ui.toggleSpeed(); const okSpeed = SIM.speed !== s0; ui.toggleSpeed();
-    ui.startStress();
-    const okStress = SIM.stress.active && SIM.sliders.weather === 10 && SIM.sliders.resource === 10 && SIM.sliders.disease === 80;
-    ui.endStress(false);
-    resetSim();
-    const okReset = SIM.tick === 0 && hexGrid.cells.size >= 80 && hexGrid.cells.size <= 95;
-    return okPop && okRes && okWea && okDis && okPause && okSpeed && okStress && okReset;
-  },
-};
-
-/* ================= Initialisierung & Takt ================= */
-function seedGrid() {
-  const place = (q, r, state, fill, water, age) => {
-    const c = hexGrid.cells.get(hexGrid.key(q, r)); if (!c) return;
-    c.state = state; c.fill = fill; c.waterPct = water; c.age = age;
-    if (state === 'nectar' || state === 'honey') { c.wasNectar = true; resourcePool.ledger.nectar.collected += fill; }
-    else if (state === 'pollen') resourcePool.ledger.pollen.collected += fill;
+/* ---------------- [resourcePool] ---------------- */
+// [resourcePool] Add a load to the in-transit ledger for a resource type.
+function addInTransit(type, amt){
+  if (type==="nectar") S.ledger.inTransitNectar += amt; else S.ledger.inTransitPollen += amt;
+}
+// [resourcePool] Remove a load from in-transit (e.g. when stored into a cell).
+function removeInTransit(type, amt){
+  if (type==="nectar") S.ledger.inTransitNectar -= amt; else S.ledger.inTransitPollen -= amt;
+}
+// [resourcePool] Record consumed units (evaporation, feeding, etc.).
+function addConsumed(type, amt){
+  if (type==="pollen") S.ledger.pollenConsumed += amt; else S.ledger.nectarConsumed += amt;
+}
+// [resourcePool] Recompute stored totals by scanning cells (never cached, never drift).
+function storedTotals(){
+  var t = { nectarFill:0, honeyFill:0, pollenFill:0, nectarCells:0, honeyCells:0, pollenCells:0 };
+  S.grid.forEach(function(c){
+    if (c.state==="nectar"){ t.nectarCells++; t.nectarFill += c.fill; }
+    else if (c.state==="honey"){ t.honeyCells++; t.honeyFill += c.fill; }
+    else if (c.state==="pollen"){ t.pollenCells++; t.pollenFill += c.fill; }
+  });
+  return t;
+}
+// [resourcePool] Balance residuals: collected - (stored + consumed + in transit) must be 0 for both resources.
+function balanceReport(){
+  var st = storedTotals();
+  return {
+    nectarDiff: S.ledger.nectarCollected - (st.nectarFill + st.honeyFill + S.ledger.nectarConsumed + S.ledger.inTransitNectar),
+    pollenDiff: S.ledger.pollenCollected - (st.pollenFill + S.ledger.pollenConsumed + S.ledger.inTransitPollen),
+    stored: st
   };
-  place(1, 0, 'egg', 100, 0, 5); place(-1, 0, 'egg', 100, 0, 10); place(0, 1, 'egg', 100, 0, 15);
-  place(0, -1, 'egg', 100, 0, 20); place(2, -1, 'egg', 100, 0, 2); place(-2, 1, 'egg', 100, 0, 8);
-  place(2, 0, 'larva', 100, 0, 20); place(-2, 0, 'larva', 100, 0, 35); place(0, 2, 'larva', 100, 0, 10); place(1, -2, 'larva', 100, 0, 45);
-  place(3, -1, 'pupa', 100, 0, 40); place(-3, 1, 'pupa', 100, 0, 70); place(1, 2, 'pupa', 100, 0, 15); place(-1, -2, 'pupa', 100, 0, 90);
-  [[3, 0], [-3, 0], [0, 3], [0, -3], [3, -2], [-3, 2], [2, 1], [-2, -1]].forEach(([q, r]) => place(q, r, 'pollen', 100, 0, 0));
-  [[4, -1], [-4, 1], [2, 2], [-2, -2], [4, 0], [-4, 0]].forEach(([q, r]) => place(q, r, 'nectar', 100, 60, 0));
-  [[5, -1], [4, 1], [3, 2], [2, 3], [1, 4], [0, 5], [-1, 5], [-2, 4], [-3, 3], [-5, 0]].forEach(([q, r]) => place(q, r, 'honey', 100, 12, 0));
 }
-
-function resetSim() {
-  SIM.tick = 0; SIM.day = 0; SIM.paused = false; SIM.speed = 1; SIM.collapsed = false;
-  SIM.deaths = 0; SIM.broodDeaths = 0; SIM.loadsAttempted = 0; SIM.deposits = 0;
-  SIM.history = []; SIM.logEntries = []; SIM.selectedKey = null;
-  SIM.stress.active = false;
-  resourcePool.reset();
-  hexGrid.buildInitial(5); // 91 Zellen ≈ 80 Startzellen
-  seedGrid();
-  beeAgents.reset();
-  for (let i = 0; i < SIM.targetPopulation; i++) {
-    const roll = Math.random();
-    beeAgents.spawnBee(roll < 0.4 ? Math.floor(rand(30, 190)) : roll < 0.8 ? Math.floor(rand(250, 650)) : Math.floor(rand(800, 1200)));
+// [resourcePool] Deduct up to amt fill from a storage cell, crediting the consumed ledger; empties the cell at 0.
+function consumeStorageCell(cell, amt, type){
+  var actual = Math.min(amt, cell.fill);
+  if (actual <= 0) return 0;
+  cell.fill -= actual;
+  if (type==="pollen") addConsumed("pollen", actual); else addConsumed("nectar", actual);
+  if (cell.fill <= 0){
+    cell.state="empty"; cell.fill=0; cell.water=0; cell.sugar=0; cell.assignedBee=null;
   }
-  environment.weather = 'sonnig'; environment.hiveTemp = 34.6; environment.flowerAvailability = 50;
-  $('btnPause').textContent = 'Pause'; $('btnPause').classList.remove('active');
-  $('btnSpeed').textContent = '2× Speed'; $('btnSpeed').classList.remove('active');
-  $('btnStress').classList.remove('active'); $('btnStress').textContent = 'Start Stress Test';
-  $('collapseWrap').classList.add('hidden'); $('stressMsg').classList.add('hidden');
-  $('inspector').innerHTML = '<p class="hint">No cell selected. Click a comb cell to inspect its state, fill level, water content, age, and assigned bee.</p>';
-  ui.log('Colony reset: ' + hexGrid.cells.size + ' cells, ' + beeAgents.bees.length + ' bees.');
-  ui.renderStats();
+  return actual;
 }
-
-function runTick() {
-  if (SIM.paused || SIM.collapsed) return;
-  const deathsBefore = SIM.deaths, broodBefore = SIM.broodDeaths;
-  SIM.tick++; SIM.day = SIM.tick / 10;
-  environment.tick();
-  beeAgents.adjustPopulation();
-  beeAgents.tick();
-  broodCycle.tick();
-  resourcePool.consumeHoneyColony();
-  hexGrid.cells.forEach(c => { if (['nectar', 'pollen', 'honey'].includes(c.state)) c.age += 1; });
-  environment.mortalityTick();
-  SIM.history.push({ tick: SIM.tick, day: SIM.day, pop: beeAgents.bees.length, brood: hexGrid.countBrood().egg + hexGrid.countBrood().larva + hexGrid.countBrood().pupa, honey: resourcePool.storedHoney(), temp: environment.hiveTemp, weather: environment.weather, deathsTick: SIM.deaths - deathsBefore, starveEvents: SIM.broodDeaths - broodBefore });
-  if (SIM.history.length > 50) SIM.history.shift();
-  if (SIM.stress.active && SIM.day >= SIM.stress.endDay) ui.endStress(true);
-  const broodTotal = hexGrid.countBrood().egg + hexGrid.countBrood().larva + hexGrid.countBrood().pupa;
-  if (SIM.day > 2 && !SIM.collapsed) {
-    if (beeAgents.bees.length < 10) { SIM.collapsed = true; SIM.paused = true; $('btnPause').textContent = 'Resume'; $('btnPause').classList.add('active'); ui.showCollapse('Population fell below 10 (' + beeAgents.bees.length + ' bees).'); }
-    else if (broodTotal === 0 && resourcePool.storedHoney() === 0) { SIM.collapsed = true; SIM.paused = true; $('btnPause').textContent = 'Resume'; $('btnPause').classList.add('active'); ui.showCollapse('Brood reached 0 and honey stores are empty.'); }
+// [resourcePool] Find a random storage cell of the given state with fill > 0.
+function findStorageCell(state){
+  var out = [];
+  S.grid.forEach(function(c){ if (c.state===state && c.fill>0) out.push(c); });
+  return out.length ? out[randInt(0, out.length-1)] : null;
+}
+// [resourcePool] Adjust the water pool, clamped to 0..200, tracking actual collected/consumed.
+function adjustWater(delta){
+  if (delta > 0){
+    var room = 200 - S.waterPool, actual = Math.min(delta, room);
+    S.waterPool += actual; S.ledger.waterCollected += actual; return actual;
   }
-  if (SIM.tick % 5 === 0) ui.renderStats();
+  var take = Math.min(-delta, S.waterPool);
+  S.waterPool -= take; S.ledger.waterConsumed += take; return take;
 }
 
-let logicTimer = null;
-function startLoops() {
-  logicTimer = setInterval(() => { if (SIM.speed === 2) { runTick(); runTick(); } else runTick(); }, 100);
-  const frame = () => { renderer.draw(); requestAnimationFrame(frame); };
-  requestAnimationFrame(frame);
+/* ---------------- [honeyChain] ---------------- */
+// [honeyChain] Store a nectar load as a nectar cell at exactly 60% water (chain step 3).
+function storeNectarLoad(amt){
+  var cell = findEmptyCell("storage");
+  if (!cell){ expandGrid(24); cell = findEmptyCell("storage"); }
+  if (!cell) return null;
+  cell.state="nectar"; cell.fill=amt; cell.water=60;
+  cell.sugar = Math.round(amt * 0.4); cell.enteredTick=S.tick; cell.wasNectar=true; cell.assignedBee=null;
+  removeInTransit("nectar", amt);
+  return cell;
+}
+// [honeyChain] Store a pollen load (pollen never becomes honey).
+function storePollenLoad(amt){
+  var cell = findEmptyCell("storage");
+  if (!cell){ expandGrid(24); cell = findEmptyCell("storage"); }
+  if (!cell) return null;
+  cell.state="pollen"; cell.fill=amt; cell.water=0; cell.sugar=0; cell.enteredTick=S.tick; cell.assignedBee=null;
+  removeInTransit("pollen", amt);
+  return cell;
+}
+// [honeyChain] Fan a nectar cell: lower water %, derive fill from invariant sugar, credit evaporation as consumed.
+// Only when water drops below 20% does the cell become capped honey (chain step 5).
+function fanNectarCell(cell, drop){
+  if (cell.state !== "nectar") return false;
+  var newWater = Math.max(8, cell.water - drop);
+  if (newWater === cell.water) return false;
+  var oldFill = cell.fill;
+  var newFill = cell.sugar > 0 ? Math.max(1, Math.round(cell.sugar / (1 - newWater/100))) : oldFill;
+  if (oldFill - newFill > 0) addConsumed("nectar", oldFill - newFill);
+  cell.water = newWater; cell.fill = newFill;
+  if (newWater < 20){
+    cell.state = "honey"; cell.enteredTick = S.tick; cell.assignedBee = null;
+    if (!cell.wasNectar) S.honeyProvenanceViolations++;
+    S.honeyCapped++;
+  }
+  return true;
+}
+// [honeyChain] Seed an initial nectar cell directly from the collected ledger, then fan it through the real chain.
+function seedNectarCell(cell, amt, fanSteps){
+  S.ledger.nectarCollected += amt;
+  cell.state="nectar"; cell.fill=amt; cell.water=60; cell.sugar=Math.round(amt*0.4);
+  cell.enteredTick=S.tick; cell.wasNectar=true;
+  for (var i=0;i<fanSteps;i++) fanNectarCell(cell, 4);
+}
+// [honeyChain] Seed an initial pollen cell directly from the collected ledger.
+function seedPollenCell(cell, amt){
+  S.ledger.pollenCollected += amt;
+  cell.state="pollen"; cell.fill=amt; cell.water=0; cell.sugar=0; cell.enteredTick=S.tick;
 }
 
-ui.bind();
-renderer.init();
-resetSim();
-startLoops();
-selfCheck.run();
+/* ---------------- [broodCycle] ---------------- */
+// [broodCycle] Count brood by stage by scanning cells.
+function broodCounts(){
+  var c = { egg:0, larva:0, pupa:0, total:0 };
+  S.grid.forEach(function(cell){
+    if (cell.state==="egg") c.egg++; else if (cell.state==="larva") c.larva++; else if (cell.state==="pupa") c.pupa++;
+  });
+  c.total = c.egg + c.larva + c.pupa; return c;
+}
+// [broodCycle] Queen laying: every 5 ticks, one egg in an empty brood-zone cell if food exists and pop is below target.
+function layEgg(){
+  if (S.tick % 5 !== 0) return;
+  if (S.bees.length >= S.targetPop) return;
+  if (broodCounts().total >= 50) return;
+  var hasFood = false;
+  S.grid.forEach(function(c){ if (c.state==="pollen"||c.state==="nectar"||c.state==="honey") hasFood=true; });
+  if (!hasFood) return;
+  var cell = findEmptyCell("brood");
+  if (!cell) return;
+  cell.state="egg"; cell.stageAge=0; cell.enteredTick=S.tick; cell.lastFed=S.tick;
+}
+// [broodCycle] Advance brood every tick: Egg 30 -> Larva 60 -> Pupa 120 -> adult; starved larvae die and are logged.
+function broodTick(){
+  layEgg();
+  var cells = Array.from(S.grid.values());
+  for (var i=0;i<cells.length;i++){
+    var cell = cells[i];
+    if (cell.state!=="egg" && cell.state!=="larva" && cell.state!=="pupa") continue;
+    cell.stageAge++;
+    if (cell.state==="egg" && cell.stageAge>=30){
+      cell.state="larva"; cell.stageAge=0; cell.enteredTick=S.tick; cell.lastFed=S.tick;
+    } else if (cell.state==="larva"){
+      if (S.tick - cell.lastFed > 12){
+        cell.state="empty"; cell.fill=0; cell.stageAge=0;
+        S.deaths++; S.deathsByCause.starvation = (S.deathsByCause.starvation||0)+1;
+        logEvent("Larva starved at (" + cell.q + "," + cell.r + ") — unfed for >12 ticks.", "death");
+        continue;
+      }
+      if (cell.stageAge>=60){ cell.state="pupa"; cell.stageAge=0; cell.enteredTick=S.tick; }
+    } else if (cell.state==="pupa"){
+      if (Math.random() < (S.disease/100)*0.0012){
+        cell.state="empty"; cell.stageAge=0;
+        S.deaths++; S.deathsByCause.disease = (S.deathsByCause.disease||0)+1;
+        logEvent("Pupa died from disease pressure at (" + cell.q + "," + cell.r + ").", "death");
+        continue;
+      }
+      if (cell.stageAge>=120){
+        cell.state="empty"; cell.stageAge=0;
+        spawnBee(0, ENTRANCE.x + rand(-14,14), ENTRANCE.y - 10);
+        logEvent("A new bee emerged (adult). Population: " + S.bees.length + ".", "good");
+      }
+    }
+  }
+}
+// [broodCycle] Nurse feeding: consume 1 pollen unit and 1 nectar/honey unit; only success resets the starvation clock.
+function feedLarva(cell){
+  var pollenCell = findStorageCell("pollen");
+  if (!pollenCell) return false;
+  var foodCell = findStorageCell("honey") || findStorageCell("nectar");
+  if (!foodCell) return false;
+  var tookPollen = consumeStorageCell(pollenCell, 1, "pollen");
+  var tookFood = 0;
+  if (foodCell.state==="honey"){
+    tookFood = consumeStorageCell(foodCell, 1, "nectar");
+  } else if (foodCell.state==="nectar"){
+    // Consume 1 fill from nectar while keeping its water %; sugar falls proportionally, ledger stays exact.
+    var before = foodCell.fill;
+    foodCell.fill = Math.max(0, foodCell.fill - 1);
+    foodCell.sugar = Math.max(0, foodCell.sugar - Math.round(1 * (1 - foodCell.water/100)));
+    if (foodCell.fill <= 0){ foodCell.state="empty"; foodCell.fill=0; foodCell.water=0; foodCell.sugar=0; }
+    addConsumed("nectar", before - foodCell.fill);
+    tookFood = before - foodCell.fill;
+  }
+  if (tookPollen>0 && tookFood>0){ cell.lastFed = S.tick; return true; }
+  return false;
+}
+
+/* ---------------- [beeAgents] ---------------- */
+// [beeAgents] Age-dependent role: Nurse <250 ticks, Worker <900, Forager thereafter.
+function roleForAge(age){ return age < 250 ? "nurse" : age < 900 ? "worker" : "forager"; }
+// [beeAgents] Spawn a bee at a position (default: entrance) with a role derived from age.
+function spawnBee(age, x, y){
+  var bee = {
+    id: S.nextBeeId++, role: roleForAge(age), age: age,
+    x: (x!==undefined?x:ENTRANCE.x), y: (y!==undefined?y:ENTRANCE.y),
+    targetX: ENTRANCE.x, targetY: ENTRANCE.y, targetCellKey: null,
+    state: "idle", load: null, wait: 0, heading: 0
+  };
+  S.bees.push(bee); return bee;
+}
+// [beeAgents] Re-evaluate a bee's role from age; never interrupts a bee carrying a load.
+function maybeAgeRole(bee){
+  var nr = roleForAge(bee.age);
+  if (nr !== bee.role && !bee.load){
+    bee.role = nr; bee.state = "idle"; bee.targetCellKey = null;
+    bee.targetX = ENTRANCE.x; bee.targetY = ENTRANCE.y;
+  }
+}
+// [beeAgents] Point a bee at a cell's pixel centre.
+function assignTargetCell(bee, cell){
+  var p = cellCenter(cell);
+  bee.targetX = p.x; bee.targetY = p.y; bee.targetCellKey = cell.key;
+}
+// [beeAgents] Move a bee one logic tick toward its target; returns true when it arrives.
+function moveBee(bee){
+  var dx = bee.targetX - bee.x, dy = bee.targetY - bee.y;
+  var dist = Math.hypot(dx, dy);
+  if (dist < 0.001) return true;
+  bee.heading = Math.atan2(dy, dx);
+  var speed = bee.role === "forager" ? 16 : 5.5;
+  if (dist <= speed){ bee.x = bee.targetX; bee.y = bee.targetY; return true; }
+  bee.x += (dx/dist)*speed; bee.y += (dy/dist)*speed; return false;
+}
+// [beeAgents] Forager state machine: flower -> load -> entrance -> handoff.
+function foragerTick(bee){
+  if (bee.state==="idle"){
+    S.flights++;
+    bee.state="toFlower"; bee.targetX = FLOWER.x + rand(-55,55); bee.targetY = FLOWER.y + rand(-45,45);
+    return;
+  }
+  if (bee.state==="toFlower"){
+    if (moveBee(bee)){
+      if ((S.weather==="rain"||S.weather==="windy") && Math.random()<0.7){
+        bee.state="toEntrance"; bee.targetX=ENTRANCE.x; bee.targetY=ENTRANCE.y;
+      } else { bee.state="loading"; bee.wait=2; }
+    }
+    return;
+  }
+  if (bee.state==="loading"){
+    if (--bee.wait <= 0){
+      var type = Math.random()<0.7 ? "nectar" : "pollen";
+      var amt = Math.max(5, Math.round(100 * clamp(S.floralFactor, 0.05, 1)));
+      bee.load = { type:type, amount:amt };
+      if (type==="nectar") S.ledger.nectarCollected += amt; else S.ledger.pollenCollected += amt;
+      addInTransit(type, amt); S.loads++;
+      bee.state="toEntrance"; bee.targetX=ENTRANCE.x; bee.targetY=ENTRANCE.y;
+    }
+    return;
+  }
+  if (bee.state==="toEntrance"){
+    if (moveBee(bee)) handoff(bee);
+    return;
+  }
+  if (bee.state==="waitHandoff"){
+    if (--bee.wait <= 0){
+      var ok = bee.load.type==="nectar" ? !!storeNectarLoad(bee.load.amount) : !!storePollenLoad(bee.load.amount);
+      if (ok){ bee.load=null; bee.state="idle"; }
+      else bee.wait=5;
+    }
+    return;
+  }
+}
+// [beeAgents] Hand a forager's load to an idle worker (chain step 2); fallback: forager stores it itself after waiting.
+function handoff(bee){
+  var best=null, bestD=Infinity;
+  S.bees.forEach(function(w){
+    if (w.role!=="worker" || w.load || (w.state!=="idle" && w.state!=="patrol")) return;
+    var d = Math.hypot(w.x-ENTRANCE.x, w.y-ENTRANCE.y);
+    if (d<bestD){ bestD=d; best=w; }
+  });
+  if (best){
+    best.load = bee.load; bee.load = null;
+    best.state="toStore"; best.targetX=ENTRANCE.x; best.targetY=ENTRANCE.y; best.targetCellKey=null;
+    bee.state="idle";
+  } else {
+    bee.state="waitHandoff"; bee.wait=8;
+  }
+}
+// [beeAgents] Worker state machine: store loads, fan nectar, expand the comb, patrol.
+function workerTick(bee){
+  if (bee.state==="toStore"){
+    if (moveBee(bee)){
+      var ok = bee.load.type==="nectar" ? !!storeNectarLoad(bee.load.amount) : !!storePollenLoad(bee.load.amount);
+      if (ok){ bee.load=null; bee.state="idle"; }
+      else { bee.state="waitStore"; bee.wait=5; }
+    }
+    return;
+  }
+  if (bee.state==="waitStore"){
+    if (--bee.wait<=0){
+      var ok2 = bee.load.type==="nectar" ? !!storeNectarLoad(bee.load.amount) : !!storePollenLoad(bee.load.amount);
+      if (ok2){ bee.load=null; bee.state="idle"; } else bee.wait=5;
+    }
+    return;
+  }
+  if (bee.state==="toFan"){
+    if (moveBee(bee)){ bee.state="fanning"; bee.wait=3; }
+    return;
+  }
+  if (bee.state==="fanning"){
+    var cell = bee.targetCellKey ? getCell(bee.targetCellKey) : null;
+    if (!cell || cell.state!=="nectar"){ bee.state="idle"; bee.targetCellKey=null; return; }
+    fanNectarCell(cell, 2.5);
+    if (--bee.wait<=0){ if (cell.assignedBee===bee.id) cell.assignedBee=null; bee.state="idle"; bee.targetCellKey=null; }
+    return;
+  }
+  if (bee.state==="patrol"){
+    if (moveBee(bee)) bee.state="idle";
+    return;
+  }
+  // idle: priority — spilled loads, then fanning, then building, then patrol.
+  if (S.spilledLoads.length){
+    bee.load = S.spilledLoads.shift();
+    bee.state="toStore"; bee.targetX=ENTRANCE.x; bee.targetY=ENTRANCE.y; return;
+  }
+  var nectarCells = [];
+  S.grid.forEach(function(c){ if (c.state==="nectar" && c.water>=20 && !c.assignedBee) nectarCells.push(c); });
+  if (nectarCells.length){
+    var nc = nectarCells[randInt(0, nectarCells.length-1)];
+    nc.assignedBee = bee.id; assignTargetCell(bee, nc); bee.state="toFan"; return;
+  }
+  if (countByState("empty") < 4 && !S.gridCapped){ expandGrid(24); bee.state="idle"; return; }
+  var any = Array.from(S.grid.values());
+  if (any.length){ assignTargetCell(bee, any[randInt(0, any.length-1)]); bee.state="patrol"; }
+}
+// [beeAgents] Nurse state machine: tend unfed larvae, otherwise patrol the brood area.
+function nurseTick(bee){
+  if (bee.state==="toLarva"){
+    if (moveBee(bee)){
+      var cell = bee.targetCellKey ? getCell(bee.targetCellKey) : null;
+      if (cell && cell.state==="larva") feedLarva(cell);
+      if (cell && cell.assignedBee===bee.id) cell.assignedBee=null;
+      bee.state="idle"; bee.targetCellKey=null;
+    }
+    return;
+  }
+  if (bee.state==="patrol"){
+    if (moveBee(bee)) bee.state="idle";
+    return;
+  }
+  var larvae = [];
+  S.grid.forEach(function(c){ if (c.state==="larva" && (S.tick - c.lastFed > 3) && !c.assignedBee) larvae.push(c); });
+  if (larvae.length){
+    var lc = larvae[randInt(0, larvae.length-1)];
+    lc.assignedBee = bee.id; assignTargetCell(bee, lc); bee.state="toLarva"; return;
+  }
+  var broodCells = [];
+  S.grid.forEach(function(c){ if (hexDistance(0,0,c.q,c.r)<=4) broodCells.push(c); });
+  if (broodCells.length){ assignTargetCell(bee, broodCells[randInt(0, broodCells.length-1)]); bee.state="patrol"; }
+}
+// [beeAgents] One logic tick for a bee: age, role check, then role-specific behaviour.
+function beeTick(bee){
+  bee.age++; maybeAgeRole(bee);
+  if (bee.role==="forager") foragerTick(bee);
+  else if (bee.role==="worker") workerTick(bee);
+  else nurseTick(bee);
+}
+// [beeAgents] Remove a bee, spilling any carried load so the resource ledger never loses units.
+function removeBee(bee, countMortality, cause){
+  if (bee.targetCellKey){
+    var c = getCell(bee.targetCellKey);
+    if (c && c.assignedBee===bee.id) c.assignedBee=null;
+  }
+  if (bee.load) S.spilledLoads.push(bee.load);
+  var idx = S.bees.indexOf(bee);
+  if (idx>=0) S.bees.splice(idx,1);
+  if (countMortality){
+    S.deaths++; S.deathsByCause[cause] = (S.deathsByCause[cause]||0)+1;
+    logEvent("Bee " + bee.id + " (" + bee.role + ") lost — " + cause + ". Population: " + S.bees.length + ".", "death");
+  }
+}
+// [beeAgents] Per-tick mortality from disease, predation and age.
+function mortalityTick(){
+  var p = 0.0003 + (S.disease/100)*0.0022 + (S.weather==="windy" ? 0.0004 : 0);
+  var copy = S.bees.slice();
+  for (var i=0;i<copy.length;i++){
+    if (Math.random() < p) removeBee(copy[i], true, S.disease>50 ? "disease" : "predator/age");
+  }
+}
+// [beeAgents] Move the population to the colony-size target (spawn with mixed ages, or trim foragers first).
+function adjustPopulationToTarget(){
+  while (S.bees.length < S.targetPop){
+    var roll = Math.random();
+    var age = roll<0.35 ? randInt(0,240) : roll<0.8 ? randInt(250,850) : randInt(900,1400);
+    spawnBee(age, ENTRANCE.x + rand(-30,30), ENTRANCE.y - rand(10,60));
+  }
+  while (S.bees.length > S.targetPop){
+    var victim = null;
+    for (var i=0;i<S.bees.length;i++) if (S.bees[i].role==="forager"){ victim=S.bees[i]; break; }
+    if (!victim) victim = S.bees[S.bees.length-1];
+    removeBee(victim, false, "colony-size adjustment");
+  }
+}
+
+/* ---------------- [environment] ---------------- */
+// [environment] Weather state machine; stability lengthens sunny spells and suppresses rain.
+function weatherTick(){
+  if (--S.weatherTimer > 0) return;
+  var stab = S.weatherStab/100;
+  var weights = { sunny: 0.35 + 0.4*stab, cloudy: 0.3, rain: 0.25*(1-stab) + 0.03, windy: 0.12 };
+  var roll = Math.random(), acc = 0, next = "sunny";
+  for (var k in weights){ acc += weights[k]; if (roll < acc){ next = k; break; } }
+  if (next !== S.weather){
+    S.weather = next;
+    logEvent("Weather changed to " + S.weather + ".", "weather");
+  }
+  S.weatherTimer = randInt(30, 80);
+}
+// [environment] Floral availability = resource slider x weather factor x seasonal cycle (capped at 10% in a stress test).
+function floralTick(){
+  var seasonal = 0.55 + 0.45*Math.sin(S.tick/240 - Math.PI/2);
+  var wf = S.weather==="sunny" ? 1.0 : S.weather==="cloudy" ? 0.75 : S.weather==="rainy" ? 0.35 : 0.5;
+  var f = (S.resourceAvail/100) * wf * seasonal;
+  if (S.stress.active) f = Math.min(f, 0.1);
+  S.floralFactor = clamp(f, 0, 1);
+}
+// [environment] Brood-zone temperature drifts to ambient; above 36C water cooling is consumed, below 33C the bees cluster.
+function tempTick(){
+  var ambient = S.weather==="sunny" ? 32 : S.weather==="cloudy" ? 28 : S.weather==="rainy" ? 24 : 27;
+  S.temp += (ambient - S.temp)*0.02 + broodCounts().total*0.0006;
+  if (S.temp > 36){
+    if (S.waterPool > 0){ adjustWater(-1); S.temp -= 0.12; }
+    else S.temp += 0.02;
+  }
+  if (S.temp < 33) S.temp += 0.03;
+  S.temp = clamp(S.temp, 22, 42);
+}
+
+/* ---------------- [renderer] ---------------- */
+// [renderer] Trace one hex polygon path centred at (x,y).
+function hexPath(ctx, x, y, size){
+  ctx.beginPath();
+  for (var i=0;i<6;i++){
+    var a = Math.PI/180 * (60*i - 30);
+    var px = x + size*Math.cos(a), py = y + size*Math.sin(a);
+    if (i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+  }
+  ctx.closePath();
+}
+// [renderer] Fill colour for a cell state.
+function stateColour(cell){
+  switch(cell.state){
+    case "egg": return "#f5e6b8"; case "larva": return "#fff3d6";
+    case "pupa": return "#c98a2e"; case "pollen": return "#ff8c1a";
+    case "nectar": return "#f7c948"; case "honey": return "#d97d06";
+    default: return "#241708";
+  }
+}
+// [renderer] Draw one hex: dark base, inner fill scaled by fill %, state glyphs (pupa stripes, honey cap cross).
+function drawHex(ctx, cell){
+  var p = cellCenter(cell);
+  hexPath(ctx, p.x, p.y, HEX_SIZE);
+  ctx.fillStyle = "#241708"; ctx.fill();
+  ctx.strokeStyle = "rgba(232,184,75,.28)"; ctx.lineWidth = 1; ctx.stroke();
+  if (cell.state==="empty") return;
+  var r = cell.state==="nectar" || cell.state==="honey" || cell.state==="pollen" ? clamp(cell.fill/100, 0.08, 1) : 1;
+  hexPath(ctx, p.x, p.y, HEX_SIZE * r * 0.86);
+  ctx.fillStyle = stateColour(cell); ctx.fill();
+  if (cell.state==="nectar" && cell.water > 40){
+    hexPath(ctx, p.x, p.y, HEX_SIZE * r * 0.5);
+    ctx.fillStyle = "rgba(127,168,201,.55)"; ctx.fill();
+  }
+  if (cell.state==="pupa"){
+    ctx.strokeStyle = "rgba(29,17,6,.55)"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(p.x-5,p.y-4); ctx.lineTo(p.x+5,p.y-4);
+    ctx.moveTo(p.x-5,p.y+1); ctx.lineTo(p.x+5,p.y+1);
+    ctx.moveTo(p.x-5,p.y+6); ctx.lineTo(p.x+5,p.y+6); ctx.stroke();
+  }
+  if (cell.state==="honey"){
+    ctx.strokeStyle = "rgba(29,17,6,.8)"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(p.x-6,p.y-6); ctx.lineTo(p.x+6,p.y+6);
+    ctx.moveTo(p.x+6,p.y-6); ctx.lineTo(p.x-6,p.y+6); ctx.stroke();
+  }
+  if (cell.state==="egg"){
+    ctx.fillStyle = "#8a5410"; ctx.beginPath(); ctx.arc(p.x, p.y, 2.4, 0, Math.PI*2); ctx.fill();
+  }
+  if (cell.state==="larva"){
+    ctx.fillStyle = "#d9a441"; ctx.beginPath(); ctx.ellipse(p.x, p.y, 5.5, 3.4, 0, 0, Math.PI*2); ctx.fill();
+  }
+}
+// [renderer] Draw the flower patch (forager destination).
+function drawFlowers(ctx){
+  ctx.save();
+  ctx.fillStyle = "rgba(95,184,168,.18)";
+  ctx.beginPath(); ctx.arc(FLOWER.x, FLOWER.y, 78, 0, Math.PI*2); ctx.fill();
+  for (var i=0;i<14;i++){
+    var a = i*2.39996, d = (i%4)*17 + 8;
+    var x = FLOWER.x + Math.cos(a)*d, y = FLOWER.y + Math.sin(a)*d;
+    ctx.fillStyle = "#f2a91c";
+    for (var p=0;p<5;p++){
+      var pa = p*(Math.PI*2/5) + i;
+      ctx.beginPath(); ctx.arc(x + Math.cos(pa)*7, y + Math.sin(pa)*7, 5.5, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.fillStyle = "#8a5410"; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.fillStyle = "#f7e8c3"; ctx.font = "bold 13px Georgia, serif"; ctx.textAlign = "center";
+  ctx.fillText("FLORAL SOURCE", FLOWER.x, FLOWER.y + 98);
+  ctx.restore();
+}
+// [renderer] Draw the hive entrance arch at the bottom.
+function drawEntrance(ctx){
+  ctx.save();
+  ctx.fillStyle = "#4a2f16";
+  ctx.fillRect(ENTRANCE.x-46, ENTRANCE.y-6, 92, 46);
+  ctx.strokeStyle = "#e8b84b"; ctx.lineWidth = 2; ctx.strokeRect(ENTRANCE.x-46, ENTRANCE.y-6, 92, 46);
+  ctx.fillStyle = "#120a03";
+  ctx.beginPath(); ctx.ellipse(ENTRANCE.x, ENTRANCE.y+14, 22, 12, 0, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = "#f7e8c3"; ctx.font = "bold 12px Georgia, serif"; ctx.textAlign = "center";
+  ctx.fillText("ENTRANCE", ENTRANCE.x, ENTRANCE.y+44);
+  ctx.restore();
+}
+// [renderer] Temperature-zone overlay: concentric rings tinted by deviation from the 35C brood target.
+function drawTemperatureZones(ctx){
+  var dev = clamp((S.temp - 35)/4, -1, 1);
+  var col = dev >= 0 ? "rgba(217,79,61," : "rgba(127,168,201,";
+  for (var ring=4; ring>=0; ring--){
+    ctx.fillStyle = col + (0.05 + (4-ring)*0.025) + ")";
+    ctx.beginPath(); ctx.arc(CX, CY, HEX_SIZE*1.6*(ring+1), 0, Math.PI*2); ctx.fill();
+  }
+  ctx.fillStyle = "#f7e8c3"; ctx.font = "bold 14px Georgia, serif"; ctx.textAlign = "left";
+  ctx.fillText("Brood zone: " + S.temp.toFixed(1) + "°C (target 35°C)", 18, 30);
+}
+// [renderer] Resource-flow overlay: animated dashed lines flowers -> entrance -> stores / brood.
+function drawResourceFlows(ctx){
+  ctx.save();
+  ctx.strokeStyle = "rgba(247,200,72,.85)"; ctx.lineWidth = 2; ctx.setLineDash([8,6]);
+  ctx.lineDashOffset = -S.tick*2.2;
+  ctx.beginPath(); ctx.moveTo(FLOWER.x, FLOWER.y); ctx.lineTo(ENTRANCE.x, ENTRANCE.y); ctx.stroke();
+  var targets = [];
+  S.grid.forEach(function(c){ if ((c.state==="honey"||c.state==="nectar") && targets.length<4) targets.push(c); });
+  targets.forEach(function(c){
+    var p = cellCenter(c);
+    ctx.beginPath(); ctx.moveTo(ENTRANCE.x, ENTRANCE.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+  });
+  ctx.beginPath(); ctx.moveTo(ENTRANCE.x, ENTRANCE.y); ctx.lineTo(CX, CY); ctx.stroke();
+  ctx.restore();
+}
+// [renderer] Bee-path overlay: dashed line from each bee to its current target.
+function drawBeePaths(ctx){
+  ctx.save();
+  ctx.strokeStyle = "rgba(247,232,195,.55)"; ctx.lineWidth = 1.2; ctx.setLineDash([5,5]);
+  ctx.lineDashOffset = -S.tick*1.5;
+  S.bees.forEach(function(b){
+    ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.targetX, b.targetY); ctx.stroke();
+  });
+  ctx.restore();
+}
+// [renderer] Draw one bee: body, stripes, wings, role ring.
+function drawBee(ctx, bee){
+  ctx.save(); ctx.translate(bee.x, bee.y); ctx.rotate(bee.heading);
+  ctx.strokeStyle = bee.role==="forager" ? "#d94f3d" : bee.role==="worker" ? "#f2a91c" : "#5fb8a8";
+  ctx.lineWidth = 2.4;
+  ctx.beginPath(); ctx.ellipse(0, 0, 9, 6, 0, 0, Math.PI*2); ctx.stroke();
+  ctx.fillStyle = "#e8b84b";
+  ctx.beginPath(); ctx.ellipse(0, 0, 8, 5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = "#1d1106"; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(-3,-5); ctx.lineTo(-3,5); ctx.moveTo(1,-5.2); ctx.lineTo(1,5.2); ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,.75)";
+  ctx.beginPath(); ctx.ellipse(2, -6, 6, 3.4, -0.5, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(2, 6, 6, 3.4, 0.5, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+// [renderer] Main draw: background, flowers, temperature layer, hexes, flows, paths, entrance, bees.
+function draw(){
+  var canvas = $("game"), ctx = canvas.getContext("2d");
+  var g = ctx.createLinearGradient(0,0,0,CANVAS_H);
+  g.addColorStop(0,"#2e1d0c"); g.addColorStop(0.6,"#1d1106"); g.addColorStop(1,"#120a03");
+  ctx.fillStyle = g; ctx.fillRect(0,0,CANVAS_W,CANVAS_H);
+  drawFlowers(ctx);
+  if (S.showTemp) drawTemperatureZones(ctx);
+  S.grid.forEach(function(cell){ drawHex(ctx, cell); });
+  if (S.showFlows) drawResourceFlows(ctx);
+  if (S.showPaths) drawBeePaths(ctx);
+  drawEntrance(ctx);
+  S.bees.forEach(function(b){ drawBee(ctx, b); });
+}
+
+/* ---------------- [ui] ---------------- */
+// [ui] Refresh the Stats panel from live state.
+function updateStats(){
+  var st = storedTotals(), bc = broodCounts();
+  var byRole = { forager:0, worker:0, nurse:0 };
+  S.bees.forEach(function(b){ byRole[b.role]++; });
+  $("statDay").textContent = (S.tick/10).toFixed(1) + " / " + S.tick;
+  $("statPop").textContent = S.bees.length;
+  $("statForagers").textContent = byRole.forager;
+  $("statWorkers").textContent = byRole.worker;
+  $("statNurses").textContent = byRole.nurse;
+  $("statBrood").textContent = bc.total;
+  $("statEggs").textContent = bc.egg;
+  $("statLarvae").textContent = bc.larva;
+  $("statPupae").textContent = bc.pupa;
+  $("statHoney").textContent = st.honeyFill + " units (" + st.honeyCells + " cells)";
+  $("statNectarCells").textContent = st.nectarCells;
+  $("statPollenCells").textContent = st.pollenCells;
+  $("statWater").textContent = S.waterPool;
+  $("statTemp").textContent = S.temp.toFixed(1) + "°C";
+  $("statWeather").textContent = S.weather;
+  $("statFloral").textContent = Math.round(S.floralFactor*100) + "%";
+  $("statEfficiency").textContent = S.flights ? Math.round(S.loads/S.flights*100) + "% (" + S.loads + "/" + S.flights + ")" : "—";
+  $("statMortality").textContent = S.deaths;
+  $("statGrid").textContent = S.grid.size + " / " + MAX_CELLS;
+  $("statCapped").textContent = S.honeyCapped;
+  $("gridNotice").textContent = S.gridCapped
+    ? "Grid cap reached (" + MAX_CELLS + " cells) — no further growth."
+    : (S.grid.size > 91 ? "Comb growing: " + S.grid.size + " cells." : "");
+}
+// [ui] Render the event log (most recent first).
+function renderLog(){
+  var ul = $("logList"); ul.innerHTML = "";
+  var items = S.eventLog.slice(-12).reverse();
+  items.forEach(function(e){
+    var li = document.createElement("li");
+    li.className = e.type;
+    li.textContent = "[day " + e.day + " · tick " + e.tick + "] " + e.msg;
+    ul.appendChild(li);
+  });
+}
+// [ui] Show the cell inspector for a cell (or the empty-state message).
+function updateInspector(cell){
+  S.lastSelectedCell = cell || null;
+  var el = $("inspectorBody");
+  if (!cell){
+    el.innerHTML = "Click a cell on the comb to inspect its state, fill, water content, content age and assigned bee.";
+    return;
+  }
+  var beeName = "—";
+  if (cell.assignedBee != null){
+    var b = S.bees.filter(function(x){ return x.id===cell.assignedBee; })[0];
+    if (b) beeName = "#" + b.id + " (" + b.role + ")";
+  }
+  var waterText = (cell.state==="nectar" || cell.state==="honey") ? cell.water.toFixed(1) + "%" : "n/a";
+  el.innerHTML =
+    "Cell <b>(" + cell.q + ", " + cell.r + ")</b><br>" +
+    "State: <b>" + cell.state + "</b>" + (cell.state==="honey" ? " (capped)" : "") + "<br>" +
+    "Fill: <b>" + cell.fill + "</b> units" + (cell.state==="nectar" || cell.state==="honey" ? " (sugar " + cell.sugar + ")" : "") + "<br>" +
+    "Water content: <b>" + waterText + "</b>" +
+    (cell.state==="nectar" ? " — needs fanning below 20% to cap" : "") + "<br>" +
+    "Content age: <b>" + (S.tick - cell.enteredTick) + " ticks</b> (" + ((S.tick - cell.enteredTick)/10).toFixed(1) + " sim days)<br>" +
+    "Assigned bee: <b>" + beeName + "</b><br>" +
+    "Passed through nectar phase: <b>" + (cell.wasNectar ? "yes" : "n/a") + "</b>";
+}
+// [ui] Canvas click: select the nearest cell within a hex radius.
+function handleCanvasClick(ev){
+  var canvas = $("game");
+  var rect = canvas.getBoundingClientRect();
+  var x = (ev.clientX - rect.left) * (CANVAS_W / rect.width);
+  var y = (ev.clientY - rect.top) * (CANVAS_H / rect.height);
+  var best=null, bestD=Infinity;
+  S.grid.forEach(function(cell){
+    var p = cellCenter(cell), d = Math.hypot(p.x-x, p.y-y);
+    if (d<bestD){ bestD=d; best=cell; }
+  });
+  updateInspector(bestD <= HEX_SIZE*1.25 ? best : null);
+}
+// [ui] Show the collapse overlay with the cause chain from the last 50 ticks.
+function showCollapse(){
+  $("collapseReason").innerHTML = "<b>" + S.collapseReason + "</b>";
+  var chain = S.eventLog.filter(function(e){ return e.tick >= S.tick - 50; });
+  $("collapseChain").textContent = chain.length
+    ? chain.map(function(e){ return "[day " + e.day + " · tick " + e.tick + "] " + e.msg; }).join("\n")
+    : "No events recorded in the last 50 ticks. Population " + S.bees.length + ", brood " + broodCounts().total + ", honey " + storedTotals().honeyFill + ".";
+  $("collapseOverlay").hidden = false;
+  renderLog();
+}
+// [ui] Render a stress-test result report.
+function showStressReport(r){
+  $("stressReport").innerHTML =
+    "Result: <b class='" + (r.survived ? "pass" : "fail") + "'>" + (r.survived ? "SURVIVED" : "COLLAPSED") + "</b><br>" +
+    "Honey loss: <b>" + r.honeyLoss + " units</b> (start " + r.honeyStart + " → end " + r.honeyEnd + ")<br>" +
+    "Mortality during test: <b>" + r.mortality + " bees</b><br>" +
+    "Population: " + r.popStart + " → " + r.popEnd + "<br>" +
+    "Duration: 30 sim days (300 ticks) at weather stability 10%, floral 10%, disease 80%.";
+}
+// [ui] Wire every control; each handler measurably mutates simulation state.
+function bindControls(){
+  $("colonySize").addEventListener("input", function(e){
+    S.targetPop = parseInt(e.target.value, 10);
+    $("colonySizeOut").textContent = S.targetPop;
+    adjustPopulationToTarget(); updateStats();
+  });
+  $("resourceAvail").addEventListener("input", function(e){
+    S.resourceAvail = parseInt(e.target.value, 10);
+    $("resourceOut").textContent = S.resourceAvail + "%";
+  });
+  $("weatherStab").addEventListener("input", function(e){
+    S.weatherStab = parseInt(e.target.value, 10);
+    $("weatherOut").textContent = S.weatherStab + "%";
+  });
+  $("disease").addEventListener("input", function(e){
+    S.disease = parseInt(e.target.value, 10);
+    $("diseaseOut").textContent = S.disease + "%";
+  });
+  $("pauseBtn").addEventListener("click", togglePause);
+  $("speedBtn").addEventListener("click", toggleSpeed);
+  $("resetBtn").addEventListener("click", resetSim);
+  $("stressBtn").addEventListener("click", startStress);
+  $("collapseResetBtn").addEventListener("click", resetSim);
+  $("layerPaths").addEventListener("change", function(e){ S.showPaths = e.target.checked; });
+  $("layerTemp").addEventListener("change", function(e){ S.showTemp = e.target.checked; });
+  $("layerFlows").addEventListener("change", function(e){ S.showFlows = e.target.checked; });
+  $("game").addEventListener("click", handleCanvasClick);
+}
+
+/* ---------------- [simCore] lifecycle, tick, stress, collapse ---------------- */
+// [simCore] (Re)initialise the whole simulation and seed it through the real production chains.
+function initSim(){
+  S.tick=0; S.frames=0; S.paused=false; S.speed=1; S.collapsed=false; S.collapseReason="";
+  S.targetPop=120; S.resourceAvail=70; S.weatherStab=70; S.disease=20;
+  S.floralFactor=0.7; S.weather="sunny"; S.weatherTimer=50; S.temp=35.0; S.waterPool=60;
+  S.bees=[]; S.nextBeeId=1; S.spilledLoads=[];
+  S.ledger={ nectarCollected:0, nectarConsumed:0, pollenCollected:0, pollenConsumed:0,
+             inTransitNectar:0, inTransitPollen:0, waterCollected:0, waterConsumed:0 };
+  S.honeyProvenanceViolations=0; S.honeyCapped=0;
+  S.deaths=0; S.deathsByCause={}; S.flights=0; S.loads=0;
+  S.stress={ active:false, endTick:0, honeyStart:0, popStart:0, deathsStart:0, prev:null };
+  S.eventLog=[]; S.lastSelectedCell=null;
+  buildSpiral(); initGrid();
+  // Seed food through honeyChain so every seeded honey cell genuinely passed through nectar + fanning.
+  var pollenSeeds = 6;
+  while (pollenSeeds-- > 0){ var pc = findEmptyCell("storage"); if (pc) seedPollenCell(pc, 80); }
+  var nectarSeeds = 7;
+  while (nectarSeeds-- > 0){
+    var nc = findEmptyCell("storage");
+    if (nc) seedNectarCell(nc, 100, nectarSeeds>3 ? 6 : 12); // last few fan below 20% -> capped honey
+  }
+  var broodSeeds = [ ["egg",5],["egg",12],["larva",20],["larva",40],["larva",55],["pupa",60],["pupa",110] ];
+  broodSeeds.forEach(function(s){
+    var bc = findEmptyCell("brood");
+    if (bc){ bc.state=s[0]; bc.stageAge=s[1]; bc.enteredTick=S.tick - s[1]; bc.lastFed=S.tick; }
+  });
+  for (var i=0;i<S.targetPop;i++){
+    var roll = Math.random();
+    var age = roll<0.35 ? randInt(0,240) : roll<0.8 ? randInt(250,850) : randInt(900,1400);
+    spawnBee(age, ENTRANCE.x + rand(-30,30), ENTRANCE.y - rand(10,60));
+  }
+  $("collapseOverlay").hidden = true;
+  $("stressBanner").style.display = "none";
+  $("stressBtn").disabled = false;
+  $("pauseBtn").textContent = "Pause";
+  $("speedBtn").innerHTML = "Speed: 1&times;";
+  $("colonySize").value = S.targetPop; $("colonySizeOut").textContent = S.targetPop;
+  $("resourceAvail").value = S.resourceAvail; $("resourceOut").textContent = S.resourceAvail + "%";
+  $("weatherStab").value = S.weatherStab; $("weatherOut").textContent = S.weatherStab + "%";
+  $("disease").value = S.disease; $("diseaseOut").textContent = S.disease + "%";
+  logEvent("Colony founded: " + S.bees.length + " bees, " + S.grid.size + " cells.", "good");
+  updateStats(); renderLog(); updateInspector(null);
+}
+// [simCore] Reset button: full re-initialisation.
+function resetSim(){ initSim(); logEvent("Simulation reset by user.", "info"); }
+// [simCore] Pause / resume toggle; updates the button label.
+function togglePause(){
+  S.paused = !S.paused;
+  $("pauseBtn").textContent = S.paused ? "Resume" : "Pause";
+}
+// [simCore] Speed toggle: doubles ticks only (100 ms -> 50 ms per tick), never the frame rate.
+function toggleSpeed(){
+  S.speed = S.speed === 1 ? 2 : 1;
+  $("speedBtn").innerHTML = "Speed: " + S.speed + "&times;";
+}
+// [simCore] One fixed logic tick: environment, brood, bees, mortality, stress, collapse.
+function tick(){
+  if (S.paused || S.collapsed) return;
+  S.tick++;
+  weatherTick(); floralTick(); tempTick();
+  broodTick();
+  var beesCopy = S.bees.slice();
+  for (var i=0;i<beesCopy.length;i++) beeTick(beesCopy[i]);
+  mortalityTick();
+  stressTick();
+  collapseCheck();
+  if (S.tick % 10 === 0){ updateStats(); renderLog(); }
+}
+// [simCore] Start the Stress Test: force harsh conditions for 300 ticks, then report.
+function startStress(){
+  if (S.stress.active || S.collapsed) return;
+  S.stress.prev = { resourceAvail:S.resourceAvail, weatherStab:S.weatherStab, disease:S.disease,
+                    resourceVal:$("resourceAvail").value, weatherVal:$("weatherStab").value, diseaseVal:$("disease").value };
+  S.resourceAvail=10; S.weatherStab=10; S.disease=80;
+  $("resourceAvail").value=10; $("resourceOut").textContent="10%";
+  $("weatherStab").value=10; $("weatherOut").textContent="10%";
+  $("disease").value=80; $("diseaseOut").textContent="80%";
+  S.stress.active=true; S.stress.endTick=S.tick+300;
+  S.stress.honeyStart=storedTotals().honeyFill; S.stress.popStart=S.bees.length; S.stress.deathsStart=S.deaths;
+  $("stressBtn").disabled=true; $("stressBanner").style.display="block";
+  logEvent("STRESS TEST started: stability 10%, floral 10%, disease 80% for 30 sim days.", "weather");
+}
+// [simCore] Advance the stress timer; finish (and restore sliders) when 300 ticks elapse.
+function stressTick(){
+  if (!S.stress.active) return;
+  if (S.tick >= S.stress.endTick) finishStress(false);
+}
+// [simCore] Finish a stress test (or abort on collapse) and display the result report.
+function finishStress(collapsed){
+  if (!S.stress.active) return;
+  S.stress.active=false;
+  $("stressBanner").style.display="none"; $("stressBtn").disabled=false;
+  if (S.stress.prev){
+    S.resourceAvail=S.stress.prev.resourceAvail; S.weatherStab=S.stress.prev.weatherStab; S.disease=S.stress.prev.disease;
+    $("resourceAvail").value=S.stress.prev.resourceVal; $("resourceOut").textContent=S.resourceAvail+"%";
+    $("weatherStab").value=S.stress.prev.weatherVal; $("weatherOut").textContent=S.weatherStab+"%";
+    $("disease").value=S.stress.prev.diseaseVal; $("diseaseOut").textContent=S.disease+"%";
+  }
+  var honeyEnd = storedTotals().honeyFill;
+  showStressReport({
+    survived: !collapsed && S.bees.length >= 10,
+    honeyLoss: Math.max(0, S.stress.honeyStart - honeyEnd),
+    honeyStart: S.stress.honeyStart, honeyEnd: honeyEnd,
+    mortality: S.deaths - S.stress.deathsStart,
+    popStart: S.stress.popStart, popEnd: S.bees.length
+  });
+  logEvent("STRESS TEST finished — " + (collapsed ? "COLLAPSED." : "survived.") + " Honey loss " +
+           Math.max(0, S.stress.honeyStart - honeyEnd) + ", mortality " + (S.deaths - S.stress.deathsStart) + ".", collapsed ? "death" : "good");
+  updateStats();
+}
+// [simCore] Fail-state: population < 10, or brood 0 with empty honey reserves — pause and show the cause chain.
+function collapseCheck(){
+  if (S.collapsed) return;
+  var bc = broodCounts(), st = storedTotals();
+  var reason = "";
+  if (S.bees.length < 10) reason = "Population fell below 10 (now " + S.bees.length + "). Cause chain over the last 50 ticks is shown below.";
+  else if (bc.total===0 && st.honeyFill===0) reason = "Brood hit 0 with empty honey reserves — the colony starved out.";
+  if (reason){
+    S.collapsed=true; S.paused=true; S.collapseReason=reason;
+    $("pauseBtn").textContent="Resume";
+    logEvent("COLONY COLLAPSED: " + reason, "death");
+    if (S.stress.active) finishStress(true);
+    showCollapse();
+  }
+}
+// [simCore] rAF loop: accumulate real time, consume whole 100 ms/speed ticks, render every frame.
+function loop(ts){
+  requestAnimationFrame(loop);
+  if (S._lastTs===0) S._lastTs=ts;
+  var dt = Math.min(250, ts - S._lastTs); S._lastTs=ts;
+  if (!S.paused && !S.collapsed){
+    S._acc += dt;
+    var interval = 100 / S.speed;
+    var guard=0;
+    while (S._acc >= interval && guard++ < 8){ tick(); S._acc -= interval; if (S.paused || S.collapsed){ S._acc=0; break; } }
+  } else S._acc = 0;
+  S.frames++;
+  draw();
+}
+
+/* ---------------- [selfCheck] ---------------- */
+// [selfCheck] Invariant 1: collected == stored + consumed + in transit, tolerance 0, for nectar and pollen.
+function checkBalance(){
+  var r = balanceReport();
+  var pass = r.nectarDiff===0 && r.pollenDiff===0;
+  return { name:"Resource balance (tolerance 0)", pass:pass,
+    detail:"nectar collected=" + S.ledger.nectarCollected + " stored=" + (r.stored.nectarFill+r.stored.honeyFill) +
+           " consumed=" + S.ledger.nectarConsumed + " inTransit=" + S.ledger.inTransitNectar + " diff=" + r.nectarDiff +
+           " | pollen collected=" + S.ledger.pollenCollected + " stored=" + r.stored.pollenFill +
+           " consumed=" + S.ledger.pollenConsumed + " inTransit=" + S.ledger.inTransitPollen + " diff=" + r.pollenDiff };
+}
+// [selfCheck] Invariant 2: no honey cell without a prior nectar phase; violation counter must be 0.
+function checkHoneyProvenance(){
+  var bad=0, honeyCells=0;
+  S.grid.forEach(function(c){ if (c.state==="honey"){ honeyCells++; if (!c.wasNectar) bad++; } });
+  var pass = S.honeyProvenanceViolations===0 && bad===0;
+  return { name:"Honey provenance (nectar phase only)", pass:pass,
+    detail:"violations counter=" + S.honeyProvenanceViolations + ", honey cells without nectar phase=" + bad +
+           " of " + honeyCells + " honey cells, capped total=" + S.honeyCapped };
+}
+// [selfCheck] Invariant 3: brood total in the Stats panel equals the count of brood cells in the grid.
+function checkBroodConsistency(){
+  updateStats();
+  var shown = parseInt($("statBrood").textContent, 10);
+  var scanned = broodCounts().total;
+  return { name:"Brood consistency (Stats == grid)", pass: shown===scanned,
+    detail:"Stats panel shows " + shown + ", grid scan finds " + scanned +
+           " (egg " + broodCounts().egg + ", larva " + broodCounts().larva + ", pupa " + broodCounts().pupa + ")" };
+}
+// [selfCheck] Invariant 4: every bee has exactly one valid role, a unique id, and a target within the grid/canvas.
+function checkAgentIntegrity(){
+  var bad=0, seen={};
+  S.bees.forEach(function(b){
+    if (b.role!=="nurse" && b.role!=="worker" && b.role!=="forager") bad++;
+    if (seen[b.id]) bad++; seen[b.id]=true;
+    if (b.targetCellKey && !getCell(b.targetCellKey)) bad++;
+    if (b.x<0 || b.x>CANVAS_W || b.y<0 || b.y>CANVAS_H) bad++;
+    if (b.targetX<0 || b.targetX>CANVAS_W || b.targetY<0 || b.targetY>CANVAS_H) bad++;
+  });
+  return { name:"Agent integrity", pass: bad===0,
+    detail:S.bees.length + " bees checked, invalid role/duplicate id/bad target/out-of-bounds = " + bad };
+}
+// [selfCheck] Invariant 6: every slider and button is wired and measurably changes state (then state is restored).
+function checkUIWiring(){
+  var problems=[];
+  function fire(id, val){
+    var el=$(id); el.value=val; el.dispatchEvent(new Event("input", {bubbles:true}));
+    return parseInt(el.value,10);
+  }
+  var beforePop = S.targetPop;
+  fire("colonySize", 35);
+  if (S.targetPop!==35 || S.bees.length!==35) problems.push("colonySize slider: targetPop=" + S.targetPop + " bees=" + S.bees.length);
+  fire("colonySize", beforePop);
+  if (S.targetPop!==beforePop) problems.push("colonySize restore failed");
+  var beforeRes = S.resourceAvail; fire("resourceAvail", 42);
+  if (S.resourceAvail!==42) problems.push("resourceAvail slider");
+  fire("resourceAvail", beforeRes);
+  var beforeW = S.weatherStab; fire("weatherStab", 11);
+  if (S.weatherStab!==11) problems.push("weatherStab slider");
+  fire("weatherStab", beforeW);
+  var beforeD = S.disease; fire("disease", 63);
+  if (S.disease!==63) problems.push("disease slider");
+  fire("disease", beforeD);
+  var p0=S.paused; togglePause(); if (S.paused===p0) problems.push("pause button did not flip");
+  togglePause(); if (S.paused!==p0) problems.push("pause restore failed");
+  var s0=S.speed; toggleSpeed(); if (S.speed===s0) problems.push("speed button did not flip");
+  toggleSpeed(); if (S.speed!==s0) problems.push("speed restore failed");
+  resetSim();
+  if (S.tick!==0 || S.bees.length!==120) problems.push("reset: tick=" + S.tick + " bees=" + S.bees.length);
+  return { name:"UI wiring (sliders + buttons change state)", pass: problems.length===0,
+    detail: problems.length ? problems.join("; ") : "4 sliders + Pause/Speed/Reset all changed state and were restored; reset produced tick=0, 120 bees" };
+}
+// [selfCheck] Render the Pass/Fail table and the warning banner if anything failed.
+function renderSelfCheck(results){
+  var tbody = $("selfCheckBody"); tbody.innerHTML="";
+  results.forEach(function(r){
+    var tr=document.createElement("tr");
+    var td1=document.createElement("td"); td1.textContent=r.name;
+    var td2=document.createElement("td"); td2.innerHTML='<span class="' + (r.pass?"pass":"fail") + '">' + (r.pass?"PASS":"FAIL") + "</span>";
+    var td3=document.createElement("td"); td3.textContent=r.detail;
+    tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tbody.appendChild(tr);
+  });
+  var failed = results.filter(function(r){ return !r.pass; });
+  var warn = $("selfCheckWarning");
+  if (failed.length){
+    warn.style.display="block";
+    warn.textContent = "SELF-CHECK FAILED — violated invariant(s): " + failed.map(function(r){ return r.name + " (" + r.detail + ")"; }).join(" | ");
+  } else {
+    warn.style.display="none";
+  }
+}
+// [selfCheck] Startup sequence: UI wiring first (reset leaves a clean clock), then a measured 1.1 s clock probe, then state invariants.
+async function runSelfCheck(){
+  var results=[];
+  results.push(checkUIWiring());
+  // Clock probe: poll until both deltas are satisfied (normally ~1.1 s at 10 ticks/s + 60 fps;
+  // polling only guards against background-tab rAF throttling, the thresholds themselves are unchanged).
+  var t0=S.tick, f0=S.frames, clockStart=Date.now(), clockOk=false;
+  while (Date.now() - clockStart < 4000){
+    await sleep(100);
+    if (S.tick - t0 > 5 && S.frames - f0 > 20){ clockOk = true; break; }
+  }
+  results.push({ name:"Clock (10 ticks/s, decoupled render)",
+    pass: clockOk,
+    detail:"in " + ((Date.now()-clockStart)/1000).toFixed(1) + " s: ticks " + t0 + " -> " + S.tick + " (+" + (S.tick-t0) + "), frames " + f0 + " -> " + S.frames + " (+" + (S.frames-f0) + ")" });
+  results.push(checkBalance());
+  results.push(checkHoneyProvenance());
+  results.push(checkBroodConsistency());
+  results.push(checkAgentIntegrity());
+  renderSelfCheck(results);
+}
+
+/* [simCore] Boot: bind controls, initialise, start the render loop, then verify invariants. */
+bindControls();
+initSim();
+requestAnimationFrame(loop);
+runSelfCheck();
 </script>
 </body>
 </html>

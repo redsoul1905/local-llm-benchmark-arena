@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Muse Glimmer 1.5 30B — GOLDEN STATE SKATEPARK &#x27;97 (Live C++ WASM)</title>
+<title>Muse Glimmer 1.5 30B — SKATEPARK &#x27;98 (Live C++ WASM)</title>
 <style>
   :root { --bg:#0b0f17; --card:#131a27; --border:#25324a; --text:#e5edf9; --dim:#94a3b8; --ok:#22c55e; --accent:#38bdf8; --err:#ef4444; }
   * { box-sizing:border-box; }
@@ -60,7 +60,7 @@
   <div class="topbar">
     <div class="title-wrap">
       <strong>Muse Glimmer 1.5 30B</strong>
-      <span class="sub">GOLDEN STATE SKATEPARK &#x27;97 · Pure C++17 ANSI Terminal → WebAssembly · 1566 lines</span>
+      <span class="sub">SKATEPARK &#x27;98 · Pure C++17 ANSI Terminal → WebAssembly · 1167 lines</span>
       <span class="badge" id="wasmStatus">Loading WASM…</span>
       <span class="badge ok">g++ OK</span>
     </div>
@@ -78,1575 +78,1176 @@
 
   <div class="code-pane" id="codePane">
     <pre class="code"><span class="ln">   1</span> // ============================================================================
-<span class="ln">   2</span> //  GOLDEN STATE SKATEPARK &#x27;97
-<span class="ln">   3</span> //  A late-90s California boardwalk skateboarding game in a single C++ file.
-<span class="ln">   4</span> //
-<span class="ln">   5</span> //  BUILD (no external libraries or assets required -- only a C++17 compiler):
+<span class="ln">   2</span> //  SKATEPARK &#x27;98 -- a late-90s California boardwalk skateboarding game
+<span class="ln">   3</span> // ----------------------------------------------------------------------------
+<span class="ln">   4</span> //  Build (Linux / macOS, no external assets or libraries needed):
+<span class="ln">   5</span> //
 <span class="ln">   6</span> //      g++ -std=c++17 -O2 -Wall -Wextra -o skateboarding skateboarding.cpp
-<span class="ln">   7</span> //
-<span class="ln">   8</span> //  RUN:
-<span class="ln">   9</span> //      ./skateboarding              interactive game (needs a terminal &gt;= 80x24)
-<span class="ln">  10</span> //      ./skateboarding --demo 12    scripted showcase, prints frames to stdout
-<span class="ln">  11</span> //      ./skateboarding --selftest   headless physics/scoring tests, exit 0 = pass
-<span class="ln">  12</span> //      ./skateboarding --help       usage
-<span class="ln">  13</span> //
-<span class="ln">  14</span> //  CONTROLS:
-<span class="ln">  15</span> //      LEFT / RIGHT  or  A / D      push (accelerate) / turn around
-<span class="ln">  16</span> //      UP / W / SPACE               ollie (crouch, then pop)
-<span class="ln">  17</span> //      DOWN / S                     grind (press while falling onto a rail)
-<span class="ln">  18</span> //      J / Z                        kickflip            K / X  heelflip
-<span class="ln">  19</span> //      L / C                        360 shove-it        I  melon grab
-<span class="ln">  20</span> //      O                            indy grab (press again to release)
-<span class="ln">  21</span> //      P                            pause               R  restart run
-<span class="ln">  22</span> //      ENTER                        start / restart     Q / ESC  quit (ESC pauses in play)
-<span class="ln">  23</span> //
-<span class="ln">  24</span> //  THE IDEA: push around the park, ollie onto rails to grind, chain flips,
-<span class="ln">  25</span> //  spins and grabs into combos, and land clean to bank the points. Land a
-<span class="ln">  26</span> //  trick half-finished, land while still holding a grab, or clip a tourist
-<span class="ln">  27</span> //  at speed and you bail -- three bails ends the run.
-<span class="ln">  28</span> // ============================================================================
-<span class="ln">  29</span> 
-<span class="ln">  30</span> #include &lt;algorithm&gt;
-<span class="ln">  31</span> #include &lt;array&gt;
-<span class="ln">  32</span> #include &lt;chrono&gt;
-<span class="ln">  33</span> #include &lt;cmath&gt;
-<span class="ln">  34</span> #include &lt;cstddef&gt;
-<span class="ln">  35</span> #include &lt;cstdio&gt;
-<span class="ln">  36</span> #include &lt;cstring&gt;
-<span class="ln">  37</span> #include &lt;iostream&gt;
-<span class="ln">  38</span> #include &lt;random&gt;
+<span class="ln">   7</span> //      ./skateboarding
+<span class="ln">   8</span> //
+<span class="ln">   9</span> //  The game renders to the terminal using ANSI 256-colour escape codes and
+<span class="ln">  10</span> //  reads raw keypresses via termios. Everything -- physics, tricks, rails,
+<span class="ln">  11</span> //  NPCs, scenery and HUD -- lives in this one file.
+<span class="ln">  12</span> //
+<span class="ln">  13</span> //  CONTROLS
+<span class="ln">  14</span> //    A / D  or  Left / Right   move / turn (in the air: spin 180 deg)
+<span class="ln">  15</span> //    W / Up                    pump (accelerate in facing direction)
+<span class="ln">  16</span> //    S / Down                  brake (in the air: drop off a grind early)
+<span class="ln">  17</span> //    SPACE                     ollie (in the air / on a grind: jump off)
+<span class="ln">  18</span> //    J                         kickflip          (airborne only)
+<span class="ln">  19</span> //    K                         heelflip          (airborne only)
+<span class="ln">  20</span> //    L                         pop shove-it      (airborne only)
+<span class="ln">  21</span> //    G                         grab (toggle)     (airborne only)
+<span class="ln">  22</span> //    Q / E                     spin left / right (airborne only)
+<span class="ln">  23</span> //    P / Esc                   pause             (Esc also quits from menus)
+<span class="ln">  24</span> //    R                         restart run
+<span class="ln">  25</span> //    Ctrl+C                    quit
+<span class="ln">  26</span> // ============================================================================
+<span class="ln">  27</span> 
+<span class="ln">  28</span> #include &lt;algorithm&gt;
+<span class="ln">  29</span> #include &lt;chrono&gt;
+<span class="ln">  30</span> #include &lt;cmath&gt;
+<span class="ln">  31</span> #include &lt;cctype&gt;
+<span class="ln">  32</span> #include &lt;cstring&gt;
+<span class="ln">  33</span> #include &lt;iomanip&gt;
+<span class="ln">  34</span> #include &lt;iostream&gt;
+<span class="ln">  35</span> #include &lt;map&gt;
+<span class="ln">  36</span> #include &lt;poll.h&gt;
+<span class="ln">  37</span> #include &lt;set&gt;
+<span class="ln">  38</span> #include &lt;sstream&gt;
 <span class="ln">  39</span> #include &lt;string&gt;
-<span class="ln">  40</span> #include &lt;thread&gt;
-<span class="ln">  41</span> #include &lt;utility&gt;
-<span class="ln">  42</span> #include &lt;vector&gt;
-<span class="ln">  43</span> 
-<span class="ln">  44</span> #if defined(__unix__) || defined(__APPLE__)
-<span class="ln">  45</span> #include &lt;fcntl.h&gt;
-<span class="ln">  46</span> #include &lt;sys/ioctl.h&gt;
-<span class="ln">  47</span> #include &lt;termios.h&gt;
-<span class="ln">  48</span> #include &lt;unistd.h&gt;
-<span class="ln">  49</span> #define SKATE_POSIX 1
-<span class="ln">  50</span> #endif
-<span class="ln">  51</span> 
-<span class="ln">  52</span> namespace {
-<span class="ln">  53</span> 
-<span class="ln">  54</span> // ---------------------------------------------------------------------------
-<span class="ln">  55</span> // 1. UTILITIES
-<span class="ln">  56</span> // ---------------------------------------------------------------------------
-<span class="ln">  57</span> 
-<span class="ln">  58</span> constexpr double kPi = 3.14159265358979323846;
-<span class="ln">  59</span> 
-<span class="ln">  60</span> double clampd(double v, double lo, double hi) { return std::max(lo, std::min(hi, v)); }
-<span class="ln">  61</span> double lerp(double a, double b, double t) { return a + (b - a) * t; }
-<span class="ln">  62</span> double signd(double v) { return (v &lt; 0.0) ? -1.0 : 1.0; }
-<span class="ln">  63</span> 
-<span class="ln">  64</span> std::string padRight(const std::string &amp;s, std::size_t w) {
-<span class="ln">  65</span>     if (s.size() &gt;= w) return s.substr(0, w);
-<span class="ln">  66</span>     return s + std::string(w - s.size(), &#x27; &#x27;);
-<span class="ln">  67</span> }
-<span class="ln">  68</span> std::string centered(const std::string &amp;s, int w) {
-<span class="ln">  69</span>     if (static_cast&lt;int&gt;(s.size()) &gt;= w) return s.substr(0, static_cast&lt;std::size_t&gt;(w));
-<span class="ln">  70</span>     return std::string(static_cast&lt;std::size_t&gt;((w - static_cast&lt;int&gt;(s.size())) / 2), &#x27; &#x27;) + s;
-<span class="ln">  71</span> }
-<span class="ln">  72</span> std::string sixDigits(long v) {
-<span class="ln">  73</span>     char buf[16];
-<span class="ln">  74</span>     std::snprintf(buf, sizeof(buf), &quot;%06ld&quot;, v);
-<span class="ln">  75</span>     return std::string(buf);
+<span class="ln">  40</span> #include &lt;sys/ioctl.h&gt;
+<span class="ln">  41</span> #include &lt;termios.h&gt;
+<span class="ln">  42</span> #include &lt;thread&gt;
+<span class="ln">  43</span> #include &lt;unistd.h&gt;
+<span class="ln">  44</span> #include &lt;vector&gt;
+<span class="ln">  45</span> 
+<span class="ln">  46</span> // ---------------------------------------------------------------------------
+<span class="ln">  47</span> // Constants
+<span class="ln">  48</span> // ---------------------------------------------------------------------------
+<span class="ln">  49</span> static const float WORLD_WIDTH   = 240.0f;   // world width, in screen columns
+<span class="ln">  50</span> static const float GRAVITY       = 55.0f;    // rows / second^2
+<span class="ln">  51</span> static const float JUMP_VELOCITY = 26.0f;    // ollie launch speed (up)
+<span class="ln">  52</span> static const float MAX_SPEED     = 28.0f;    // columns / second
+<span class="ln">  53</span> static const float ACCEL         = 42.0f;    // ground acceleration
+<span class="ln">  54</span> static const float BRAKE_DECEL   = 48.0f;
+<span class="ln">  55</span> static const float GROUND_FRICTION = 16.0f;  // deceleration when coasting
+<span class="ln">  56</span> static const float AIR_DRAG      = 2.0f;
+<span class="ln">  57</span> static const float FLIP_SPEED    = 900.0f;   // board flip, degrees / second
+<span class="ln">  58</span> static const float SPIN_SPEED    = 540.0f;   // rider spin, degrees / second
+<span class="ln">  59</span> static const float SHOVE_SPEED   = 720.0f;   // shove-it rotation, deg / second
+<span class="ln">  60</span> static const float RUN_TIME_SECONDS = 90.0f; // length of one run
+<span class="ln">  61</span> 
+<span class="ln">  62</span> static const int HUD_TOP = 3;    // rows reserved at the top for the HUD
+<span class="ln">  63</span> static const int HUD_BOTTOM = 3; // rows reserved at the bottom for controls
+<span class="ln">  64</span> 
+<span class="ln">  65</span> // ---------------------------------------------------------------------------
+<span class="ln">  66</span> // Small helpers
+<span class="ln">  67</span> // ---------------------------------------------------------------------------
+<span class="ln">  68</span> static float clampf(float v, float lo, float hi) {
+<span class="ln">  69</span>     return std::max(lo, std::min(hi, v));
+<span class="ln">  70</span> }
+<span class="ln">  71</span> 
+<span class="ln">  72</span> static std::string padScore(int v, int width) {
+<span class="ln">  73</span>     std::string s = std::to_string(std::max(0, v));
+<span class="ln">  74</span>     if (static_cast&lt;int&gt;(s.size()) &lt; width) s = std::string(width - s.size(), &#x27;0&#x27;) + s;
+<span class="ln">  75</span>     return s;
 <span class="ln">  76</span> }
-<span class="ln">  77</span> std::string twoDecimals(double v) {
-<span class="ln">  78</span>     char buf[16];
-<span class="ln">  79</span>     std::snprintf(buf, sizeof(buf), &quot;%.2f&quot;, v);
-<span class="ln">  80</span>     return std::string(buf);
-<span class="ln">  81</span> }
-<span class="ln">  82</span> 
-<span class="ln">  83</span> // ANSI colour helpers. fg codes: 30-37 (dark), 90-97 (bright).
-<span class="ln">  84</span> // bg codes: 40-47 (dark), 100-107 (bright), -1 = terminal default.
-<span class="ln">  85</span> std::string fgCode(int fg) { return &quot;\x1b[&quot; + std::to_string(fg) + &quot;m&quot;; }
-<span class="ln">  86</span> std::string bgCode(int bg) { return &quot;\x1b[&quot; + std::to_string(bg) + &quot;m&quot;; }
+<span class="ln">  77</span> 
+<span class="ln">  78</span> static std::string formatTime(float seconds) {
+<span class="ln">  79</span>     int total = std::max(0, static_cast&lt;int&gt;(std::ceil(seconds)));
+<span class="ln">  80</span>     std::ostringstream oss;
+<span class="ln">  81</span>     oss &lt;&lt; (total / 60) &lt;&lt; &#x27;:&#x27;;
+<span class="ln">  82</span>     oss.width(2);
+<span class="ln">  83</span>     oss.fill(&#x27;0&#x27;);
+<span class="ln">  84</span>     oss &lt;&lt; (total % 60);
+<span class="ln">  85</span>     return oss.str();
+<span class="ln">  86</span> }
 <span class="ln">  87</span> 
-<span class="ln">  88</span> // ---------------------------------------------------------------------------
-<span class="ln">  89</span> // 2. INPUT
-<span class="ln">  90</span> // ---------------------------------------------------------------------------
-<span class="ln">  91</span> 
-<span class="ln">  92</span> struct Input {
-<span class="ln">  93</span>     bool left = false, right = false, up = false, down = false;
-<span class="ln">  94</span>     bool kickflip = false, heelflip = false, shoveit = false;
-<span class="ln">  95</span>     bool melon = false, indy = false;
-<span class="ln">  96</span>     bool start = false, restart = false, pause = false, quit = false;
-<span class="ln">  97</span> };
-<span class="ln">  98</span> 
-<span class="ln">  99</span> // ---------------------------------------------------------------------------
-<span class="ln"> 100</span> // 3. WORLD DEFINITION
-<span class="ln"> 101</span> //    The park is a 3600-unit-long side-view concrete / boardwalk strip.
-<span class="ln"> 102</span> //    Ground height is a piecewise-linear profile (x, height in world units).
-<span class="ln"> 103</span> //    1 world unit renders as 0.1 cell (SX = SY = 10), so a 90-unit ramp is
-<span class="ln"> 104</span> //    9 rows tall and the board is about 5 cells long.
-<span class="ln"> 105</span> // ---------------------------------------------------------------------------
-<span class="ln"> 106</span> 
-<span class="ln"> 107</span> constexpr double kWorldW = 6400.0; // world width in world units (park authored to this)
-<span class="ln"> 108</span> constexpr double kSX = 10.0;  // world units per screen cell, horizontally
-<span class="ln"> 109</span> constexpr double kSY = 10.0;  // world units per screen cell, vertically
-<span class="ln"> 110</span> 
-<span class="ln"> 111</span> const std::array&lt;std::pair&lt;double, double&gt;, 17&gt; kGroundProfile = {{
-<span class="ln"> 112</span>     {0.0, 0.0},     {420.0, 0.0},    {560.0, 90.0},   // wedge ramp up
-<span class="ln"> 113</span>     {760.0, 90.0},  {850.0, 0.0},    // flat, quarter-pipe down
-<span class="ln"> 114</span>     {1500.0, 0.0},  {1640.0, 110.0}, // flatground, wedge up
-<span class="ln"> 115</span>     {1850.0, 110.0}, {1950.0, 0.0},  // funbox top, quarter-pipe down
-<span class="ln"> 116</span>     {2600.0, 0.0},  {2760.0, 90.0},  // flat, wedge up
-<span class="ln"> 117</span>     {2920.0, 90.0}, {3010.0, 0.0},   // platform, quarter-pipe down
-<span class="ln"> 118</span>     {3600.0, 0.0},
-<span class="ln"> 119</span> }};
-<span class="ln"> 120</span> 
-<span class="ln"> 121</span> double groundHeight(double x) {
-<span class="ln"> 122</span>     if (x &lt;= kGroundProfile.front().first) return kGroundProfile.front().second;
-<span class="ln"> 123</span>     for (std::size_t i = 1; i &lt; kGroundProfile.size(); ++i) {
-<span class="ln"> 124</span>         if (x &lt;= kGroundProfile[i].first) {
-<span class="ln"> 125</span>             const double x0 = kGroundProfile[i - 1].first, x1 = kGroundProfile[i].first;
-<span class="ln"> 126</span>             const double h0 = kGroundProfile[i - 1].second, h1 = kGroundProfile[i].second;
-<span class="ln"> 127</span>             return h0 + (h1 - h0) * ((x - x0) / (x1 - x0));
-<span class="ln"> 128</span>         }
-<span class="ln"> 129</span>     }
-<span class="ln"> 130</span>     return kGroundProfile.back().second;
-<span class="ln"> 131</span> }
-<span class="ln"> 132</span> double groundSlope(double x) {  // dh/dx of the segment under x
-<span class="ln"> 133</span>     for (std::size_t i = 1; i &lt; kGroundProfile.size(); ++i) {
-<span class="ln"> 134</span>         if (x &lt;= kGroundProfile[i].first) {
-<span class="ln"> 135</span>             return (kGroundProfile[i].second - kGroundProfile[i - 1].second) /
-<span class="ln"> 136</span>                    (kGroundProfile[i].first - kGroundProfile[i - 1].first);
-<span class="ln"> 137</span>         }
-<span class="ln"> 138</span>     }
-<span class="ln"> 139</span>     return 0.0;
-<span class="ln"> 140</span> }
-<span class="ln"> 141</span> const char *zoneName(double x) {
-<span class="ln"> 142</span>     if (x &lt; 850.0) return &quot;Boardwalk&quot;;
-<span class="ln"> 143</span>     if (x &lt; 1600.0) return &quot;Flatground&quot;;
-<span class="ln"> 144</span>     if (x &lt; 2100.0) return &quot;Funbox&quot;;
-<span class="ln"> 145</span>     if (x &lt; 3100.0) return &quot;Quarter Pipe&quot;;
-<span class="ln"> 146</span>     return &quot;Sunset Pier&quot;;
-<span class="ln"> 147</span> }
-<span class="ln"> 148</span> 
-<span class="ln"> 149</span> // A grindable rail: a straight segment above the ground. Sloped rails
-<span class="ln"> 150</span> // (e.g. the stair handrail) work the same way -- y is interpolated.
-<span class="ln"> 151</span> struct Rail {
-<span class="ln"> 152</span>     double x1, y1, x2, y2;
-<span class="ln"> 153</span>     double yAt(double x) const {
-<span class="ln"> 154</span>         if (x2 == x1) return y1;
-<span class="ln"> 155</span>         return y1 + (y2 - y1) * ((x - x1) / (x2 - x1));
-<span class="ln"> 156</span>     }
-<span class="ln"> 157</span>     bool contains(double x) const { return x &gt;= std::min(x1, x2) &amp;&amp; x &lt;= std::max(x1, x2); }
-<span class="ln"> 158</span> };
-<span class="ln"> 159</span> const std::array&lt;Rail, 5&gt; kRails = {{
-<span class="ln"> 160</span>     {950.0, 85.0, 1350.0, 85.0},    // long flat rail
-<span class="ln"> 161</span>     {1680.0, 170.0, 1800.0, 170.0}, // funbox rail
-<span class="ln"> 162</span>     {1900.0, 160.0, 1960.0, 60.0},  // stair handrail (sloped)
-<span class="ln"> 163</span>     {2200.0, 85.0, 2550.0, 85.0},   // second flat rail
-<span class="ln"> 164</span>     {2800.0, 165.0, 2880.0, 165.0}, // platform rail
-<span class="ln"> 165</span> }};
-<span class="ln"> 166</span> 
-<span class="ln"> 167</span> // Decorative props standing on the ground, drawn behind the player.
-<span class="ln"> 168</span> struct Prop {
-<span class="ln"> 169</span>     double x;
-<span class="ln"> 170</span>     const char *kind;  // palm, bench, icecream, umbrella, flag, lamp, banner, trash, surfrack
-<span class="ln"> 171</span> };
-<span class="ln"> 172</span> const std::array&lt;Prop, 14&gt; kProps = {{
-<span class="ln"> 173</span>     {120.0, &quot;palm&quot;}, {300.0, &quot;banner&quot;}, {380.0, &quot;bench&quot;}, {620.0, &quot;lamp&quot;},
-<span class="ln"> 174</span>     {900.0, &quot;icecream&quot;}, {1100.0, &quot;umbrella&quot;}, {1420.0, &quot;trash&quot;},
-<span class="ln"> 175</span>     {1730.0, &quot;flag&quot;}, {2300.0, &quot;palm&quot;}, {2480.0, &quot;bench&quot;},
-<span class="ln"> 176</span>     {2650.0, &quot;surfrack&quot;}, {3100.0, &quot;icecream&quot;}, {3300.0, &quot;palm&quot;}, {3480.0, &quot;flag&quot;},
-<span class="ln"> 177</span> }};
-<span class="ln"> 178</span> 
-<span class="ln"> 179</span> // ---------------------------------------------------------------------------
-<span class="ln"> 180</span> // 4. TRICKS &amp; SCORING
-<span class="ln"> 181</span> //    Flips and spins are timed: start them in the air and complete the
-<span class="ln"> 182</span> //    rotation before touchdown. Grabs are held: press to grab, press again
-<span class="ln"> 183</span> //    to release -- landing while still grabbing bails. Completed tricks
-<span class="ln"> 184</span> //    accumulate into a pending combo that is only banked on a clean landing.
-<span class="ln"> 185</span> // ---------------------------------------------------------------------------
-<span class="ln"> 186</span> 
-<span class="ln"> 187</span> struct TrickDef {
-<span class="ln"> 188</span>     const char *name;
-<span class="ln"> 189</span>     int points;
-<span class="ln"> 190</span>     double duration;  // seconds; 0 for holds
-<span class="ln"> 191</span>     bool isGrab;
-<span class="ln"> 192</span> };
-<span class="ln"> 193</span> const std::array&lt;TrickDef, 6&gt; kTricks = {{
-<span class="ln"> 194</span>     {&quot;OLLIE&quot;, 10, 0.0, false},
-<span class="ln"> 195</span>     {&quot;KICKFLIP&quot;, 50, 0.45, false},
-<span class="ln"> 196</span>     {&quot;HEELFLIP&quot;, 60, 0.48, false},
-<span class="ln"> 197</span>     {&quot;360 SHOVE-IT&quot;, 120, 0.70, false},
-<span class="ln"> 198</span>     {&quot;MELON GRAB&quot;, 40, 0.0, true},
-<span class="ln"> 199</span>     {&quot;INDY GRAB&quot;, 45, 0.0, true},
-<span class="ln"> 200</span> }};
-<span class="ln"> 201</span> constexpr int kOllie = 0, kKickflip = 1, kHeelflip = 2, kShoveIt = 3, kMelon = 4, kIndy = 5;
-<span class="ln"> 202</span> 
-<span class="ln"> 203</span> // ---------------------------------------------------------------------------
-<span class="ln"> 204</span> // 5. GAME STATE &amp; PHYSICS
-<span class="ln"> 205</span> //    Movement: pushing accelerates, rolling friction slows you, gravity
-<span class="ln"> 206</span> //    along a slope slides you back down ramps. Ollie = crouch, then pop.
-<span class="ln"> 207</span> //    Tricks: timed flips/spins and held grabs (see section 4).
-<span class="ln"> 208</span> //    Grinding: press DOWN while falling onto a rail to lock on; grind
-<span class="ln"> 209</span> //    points tick up, ollie to exit, dropping off the end banks the combo.
-<span class="ln"> 210</span> //    Scoring: pending combo banks on a clean landing, with a multiplier
-<span class="ln"> 211</span> //    that grows with chain length. Bails lose the whole pending combo.
-<span class="ln"> 212</span> // ---------------------------------------------------------------------------
-<span class="ln"> 213</span> 
-<span class="ln"> 214</span> enum class GameState { kTitle, kPlaying, kPaused, kGameOver };
-<span class="ln"> 215</span> enum class PlayerMode { kGround, kCrouch, kAir, kGrind, kBail };
-<span class="ln"> 216</span> 
-<span class="ln"> 217</span> constexpr double kGravity = 1650.0;
-<span class="ln"> 218</span> constexpr double kPushAccel = 420.0;
-<span class="ln"> 219</span> constexpr double kMaxSpeed = 470.0;
-<span class="ln"> 220</span> constexpr double kMaxBackSpeed = 200.0;
-<span class="ln"> 221</span> constexpr double kJumpVel = 560.0;
-<span class="ln"> 222</span> constexpr double kCrouchTime = 0.12;
-<span class="ln"> 223</span> constexpr double kGrindSnap = 28.0;      // vertical tolerance for rail entry
-<span class="ln"> 224</span> constexpr double kGrindMinSpeed = 130.0; // must be moving to get on a rail
-<span class="ln"> 225</span> constexpr double kGrindTickTime = 0.10;  // seconds between grind score ticks
-<span class="ln"> 226</span> constexpr int kGrindTickPoints = 15;
-<span class="ln"> 227</span> constexpr int kMaxBails = 3;
-<span class="ln"> 228</span> 
-<span class="ln"> 229</span> struct Particle {
-<span class="ln"> 230</span>     double x, y, vx, vy, life, maxLife;
-<span class="ln"> 231</span>     char ch;
-<span class="ln"> 232</span>     int fg;
-<span class="ln"> 233</span> };
-<span class="ln"> 234</span> struct Popup {
-<span class="ln"> 235</span>     double x, y, age, maxAge;
-<span class="ln"> 236</span>     std::string text;
-<span class="ln"> 237</span>     int fg;
-<span class="ln"> 238</span> };
-<span class="ln"> 239</span> 
-<span class="ln"> 240</span> struct NPC {
-<span class="ln"> 241</span>     double x, dir, rangeMin, rangeMax, speed, phase, pauseTimer;
-<span class="ln"> 242</span>     int fg;     // torso / cap colour
-<span class="ln"> 243</span>     int type;   // 0 walker, 1 jogger, 2 tourist, 3 kid, 4 surfer
-<span class="ln"> 244</span>     bool update(double dt) {
-<span class="ln"> 245</span>         if (pauseTimer &gt; 0.0) { pauseTimer -= dt; return false; }
-<span class="ln"> 246</span>         x += dir * speed * dt;
-<span class="ln"> 247</span>         if (x &lt; rangeMin) { x = rangeMin; dir = 1.0; }
-<span class="ln"> 248</span>         if (x &gt; rangeMax) { x = rangeMax; dir = -1.0; }
-<span class="ln"> 249</span>         phase += dt * speed * 0.06;
-<span class="ln"> 250</span>         return true;
-<span class="ln"> 251</span>     }
-<span class="ln"> 252</span> };
-<span class="ln"> 253</span> 
-<span class="ln"> 254</span> struct Player {
-<span class="ln"> 255</span>     double x = 160.0, y = 0.0, vx = 0.0, vy = 0.0;
-<span class="ln"> 256</span>     PlayerMode mode = PlayerMode::kGround;
-<span class="ln"> 257</span>     int facing = 1;
-<span class="ln"> 258</span>     double crouchTimer = 0.0, pushPhase = 0.0, bumpCooldown = 0.0;
-<span class="ln"> 259</span>     int activeTrick = -1;      // flip/spin currently in progress
-<span class="ln"> 260</span>     double trickProgress = 0.0; // 0..1
-<span class="ln"> 261</span>     int grab = -1;             // trick id of a held grab, or -1
-<span class="ln"> 262</span>     int grindRail = -1;
-<span class="ln"> 263</span>     double grindAccum = 0.0;
-<span class="ln"> 264</span>     double bailTimer = 0.0;
-<span class="ln"> 265</span>     std::string bailReason;
-<span class="ln"> 266</span> };
-<span class="ln"> 267</span> 
-<span class="ln"> 268</span> class Game {
-<span class="ln"> 269</span>   public:
-<span class="ln"> 270</span>     GameState state = GameState::kTitle;
-<span class="ln"> 271</span>     long score = 0, best = 0;
-<span class="ln"> 272</span>     int bails = 0;
-<span class="ln"> 273</span>     double time = 0.0;
-<span class="ln"> 274</span>     Player player;
-<span class="ln"> 275</span>     std::vector&lt;NPC&gt; npcs;
-<span class="ln"> 276</span>     std::vector&lt;Particle&gt; particles;
-<span class="ln"> 277</span>     std::vector&lt;Popup&gt; popups;
-<span class="ln"> 278</span>     std::vector&lt;int&gt; pending;      // completed trick ids awaiting banking
-<span class="ln"> 279</span>     int pendingGrindPoints = 0;
-<span class="ln"> 280</span>     std::string banner;
-<span class="ln"> 281</span>     double bannerTimer = 0.0;
-<span class="ln"> 282</span>     int bannerFg = 97;
-<span class="ln"> 283</span>     double camX = 0.0, camY = -60.0; // camY = world y of the bottom screen row
-<span class="ln"> 284</span>     double viewW = 1000.0, viewH = 350.0;
-<span class="ln"> 285</span>     bool quitRequested = false;
-<span class="ln"> 286</span> 
-<span class="ln"> 287</span>     Game() { spawnNpcs(); }
-<span class="ln"> 288</span> 
-<span class="ln"> 289</span>     void spawnNpcs() {
-<span class="ln"> 290</span>         npcs = {
-<span class="ln"> 291</span>             {200.0, 1.0, 90.0, 380.0, 35.0, 0.0, 0.0, 93, 0},
-<span class="ln"> 292</span>             {330.0, -1.0, 120.0, 390.0, 22.0, 1.3, 0.0, 95, 2},
-<span class="ln"> 293</span>             {1000.0, 1.0, 880.0, 1480.0, 40.0, 2.1, 0.0, 94, 0},
-<span class="ln"> 294</span>             {1250.0, -1.0, 880.0, 1480.0, 88.0, 0.4, 0.0, 91, 1},
-<span class="ln"> 295</span>             {2300.0, 1.0, 2050.0, 2580.0, 52.0, 0.9, 0.0, 93, 3},
-<span class="ln"> 296</span>             {2450.0, -1.0, 2050.0, 2580.0, 30.0, 1.7, 0.0, 96, 4},
-<span class="ln"> 297</span>             {3150.0, 1.0, 3080.0, 3500.0, 36.0, 2.6, 0.0, 92, 0},
-<span class="ln"> 298</span>             {3380.0, -1.0, 3080.0, 3500.0, 24.0, 0.2, 0.0, 93, 2},
-<span class="ln"> 299</span>         };
-<span class="ln"> 300</span>     }
-<span class="ln"> 301</span> 
-<span class="ln"> 302</span>     void startRun() {
-<span class="ln"> 303</span>         score = 0;
-<span class="ln"> 304</span>         bails = 0;
-<span class="ln"> 305</span>         pending.clear();
-<span class="ln"> 306</span>         pendingGrindPoints = 0;
-<span class="ln"> 307</span>         particles.clear();
-<span class="ln"> 308</span>         popups.clear();
-<span class="ln"> 309</span>         banner.clear();
-<span class="ln"> 310</span>         bannerTimer = 0.0;
-<span class="ln"> 311</span>         resetPlayer();
-<span class="ln"> 312</span>         spawnNpcs();
-<span class="ln"> 313</span>         state = GameState::kPlaying;
-<span class="ln"> 314</span>         snapCamera();
-<span class="ln"> 315</span>     }
-<span class="ln"> 316</span> 
-<span class="ln"> 317</span>     void resetPlayer() {
-<span class="ln"> 318</span>         player = Player();
-<span class="ln"> 319</span>         player.x = 160.0;
-<span class="ln"> 320</span>         player.y = groundHeight(player.x);
-<span class="ln"> 321</span>         player.vx = 0.0;
-<span class="ln"> 322</span>         player.vy = 0.0;
-<span class="ln"> 323</span>         player.mode = PlayerMode::kGround;
-<span class="ln"> 324</span>         snapCamera();
-<span class="ln"> 325</span>     }
-<span class="ln"> 326</span> 
-<span class="ln"> 327</span>     void snapCamera() {
-<span class="ln"> 328</span>         camX = clampd(player.x - viewW * 0.5, 0.0, std::max(0.0, kWorldW - viewW));
-<span class="ln"> 329</span>         camY = clampd(player.y - viewH * 0.55, -60.0, 120.0);
-<span class="ln"> 330</span>     }
-<span class="ln"> 331</span> 
-<span class="ln"> 332</span>     int comboCount() const {
-<span class="ln"> 333</span>         return static_cast&lt;int&gt;(pending.size()) + (pendingGrindPoints &gt; 0 ? 1 : 0);
-<span class="ln"> 334</span>     }
-<span class="ln"> 335</span>     double comboMultiplier() const {
-<span class="ln"> 336</span>         const int n = comboCount();
-<span class="ln"> 337</span>         if (n &lt;= 1) return 1.0;
-<span class="ln"> 338</span>         return 1.0 + 0.15 * std::min(n - 1, 8);
-<span class="ln"> 339</span>     }
-<span class="ln"> 340</span>     int pendingPoints() const {
-<span class="ln"> 341</span>         int sum = pendingGrindPoints;
-<span class="ln"> 342</span>         for (int id : pending) sum += kTricks[static_cast&lt;std::size_t&gt;(id)].points;
-<span class="ln"> 343</span>         return sum;
-<span class="ln"> 344</span>     }
-<span class="ln"> 345</span>     std::string pendingNames() const {
-<span class="ln"> 346</span>         std::string out;
-<span class="ln"> 347</span>         for (std::size_t i = 0; i &lt; pending.size(); ++i) {
-<span class="ln"> 348</span>             if (i &gt; 0) out += &quot; + &quot;;
-<span class="ln"> 349</span>             out += kTricks[static_cast&lt;std::size_t&gt;(pending[i])].name;
-<span class="ln"> 350</span>         }
-<span class="ln"> 351</span>         if (pendingGrindPoints &gt; 0) {
-<span class="ln"> 352</span>             if (!out.empty()) out += &quot; + &quot;;
-<span class="ln"> 353</span>             out += &quot;GRIND&quot;;
-<span class="ln"> 354</span>         }
-<span class="ln"> 355</span>         return out;
-<span class="ln"> 356</span>     }
-<span class="ln"> 357</span> 
-<span class="ln"> 358</span>     void setBanner(const std::string &amp;text, int fg, double duration) {
-<span class="ln"> 359</span>         banner = text;
-<span class="ln"> 360</span>         bannerFg = fg;
-<span class="ln"> 361</span>         bannerTimer = duration;
-<span class="ln"> 362</span>     }
-<span class="ln"> 363</span>     void addPopup(double x, double y, const std::string &amp;text, int fg) {
-<span class="ln"> 364</span>         popups.push_back(Popup{x, y, 0.0, 1.4, text, fg});
-<span class="ln"> 365</span>     }
-<span class="ln"> 366</span> 
-<span class="ln"> 367</span>     // Bank the pending combo into the score (called on a clean landing).
-<span class="ln"> 368</span>     void bankCombo() {
-<span class="ln"> 369</span>         const int raw = pendingPoints();
-<span class="ln"> 370</span>         if (raw &lt;= 0 &amp;&amp; pending.empty()) return;
-<span class="ln"> 371</span>         const double mult = comboMultiplier();
-<span class="ln"> 372</span>         const long banked = static_cast&lt;long&gt;(std::lround(raw * mult));
-<span class="ln"> 373</span>         score += banked;
-<span class="ln"> 374</span>         best = std::max(best, score);
-<span class="ln"> 375</span>         setBanner(&quot;+&quot; + std::to_string(banked) + &quot;  &quot; + pendingNames() +
-<span class="ln"> 376</span>                       &quot;  x&quot; + twoDecimals(mult) + &quot;  CLEAN!&quot;,
-<span class="ln"> 377</span>                   93, 1.8);
-<span class="ln"> 378</span>         addPopup(player.x, player.y + 70.0, &quot;+&quot; + std::to_string(banked), 93);
-<span class="ln"> 379</span>         pending.clear();
-<span class="ln"> 380</span>         pendingGrindPoints = 0;
-<span class="ln"> 381</span>     }
-<span class="ln"> 382</span> 
-<span class="ln"> 383</span>     void bail(const std::string &amp;reason) {
-<span class="ln"> 384</span>         if (player.mode == PlayerMode::kBail) return;
-<span class="ln"> 385</span>         player.mode = PlayerMode::kBail;
-<span class="ln"> 386</span>         player.bailTimer = 1.3;
-<span class="ln"> 387</span>         player.bailReason = reason;
-<span class="ln"> 388</span>         player.vy = -150.0;
-<span class="ln"> 389</span>         player.vx *= 0.35;
-<span class="ln"> 390</span>         player.activeTrick = -1;
-<span class="ln"> 391</span>         player.grab = -1;
-<span class="ln"> 392</span>         player.grindRail = -1;
-<span class="ln"> 393</span>         pending.clear();
-<span class="ln"> 394</span>         pendingGrindPoints = 0;
-<span class="ln"> 395</span>         ++bails;
-<span class="ln"> 396</span>         setBanner(&quot;BAILED! &quot; + reason + &quot;  (combo lost)&quot;, 91, 1.8);
-<span class="ln"> 397</span>         addPopup(player.x, player.y + 70.0, &quot;BAIL!&quot;, 91);
-<span class="ln"> 398</span>         for (int i = 0; i &lt; 10; ++i) {
-<span class="ln"> 399</span>             particles.push_back(Particle{player.x, player.y + 30.0, 60.0 * (i - 5), 120.0 + 20.0 * i,
-<span class="ln"> 400</span>                                          0.7, 0.7, &#x27;*&#x27;, 93});
-<span class="ln"> 401</span>         }
-<span class="ln"> 402</span>     }
-<span class="ln"> 403</span> 
-<span class="ln"> 404</span>     void update(double dt, const Input &amp;cur) {
-<span class="ln"> 405</span>         // Edge detection: pressed = held this step but not last step.
-<span class="ln"> 406</span>         const bool upP = cur.up &amp;&amp; !prev_.up;
-<span class="ln"> 407</span>         const bool downP = cur.down &amp;&amp; !prev_.down;
-<span class="ln"> 408</span>         const bool startP = cur.start &amp;&amp; !prev_.start;
-<span class="ln"> 409</span>         const bool restartP = cur.restart &amp;&amp; !prev_.restart;
-<span class="ln"> 410</span>         const bool pauseP = cur.pause &amp;&amp; !prev_.pause;
-<span class="ln"> 411</span> 
-<span class="ln"> 412</span>         if (cur.quit) quitRequested = true;
-<span class="ln"> 413</span> 
-<span class="ln"> 414</span>         if (state == GameState::kTitle) {
-<span class="ln"> 415</span>             if (startP || restartP) startRun();
-<span class="ln"> 416</span>             prev_ = cur;
-<span class="ln"> 417</span>             return;
-<span class="ln"> 418</span>         }
-<span class="ln"> 419</span>         if (state == GameState::kGameOver) {
-<span class="ln"> 420</span>             if (startP || restartP) startRun();
-<span class="ln"> 421</span>             prev_ = cur;
-<span class="ln"> 422</span>             return;
-<span class="ln"> 423</span>         }
-<span class="ln"> 424</span>         if (state == GameState::kPaused) {
-<span class="ln"> 425</span>             if (pauseP) state = GameState::kPlaying;
-<span class="ln"> 426</span>             if (restartP) startRun();
-<span class="ln"> 427</span>             prev_ = cur;
-<span class="ln"> 428</span>             return;
-<span class="ln"> 429</span>         }
-<span class="ln"> 430</span> 
-<span class="ln"> 431</span>         // PLAYING
-<span class="ln"> 432</span>         time += dt;
-<span class="ln"> 433</span>         updateFx(dt);
-<span class="ln"> 434</span>         updateNpcs(dt);
-<span class="ln"> 435</span> 
-<span class="ln"> 436</span>         if (player.mode == PlayerMode::kBail) {
-<span class="ln"> 437</span>             updateBail(dt);
-<span class="ln"> 438</span>             updateCamera(dt);
-<span class="ln"> 439</span>             prev_ = cur;
-<span class="ln"> 440</span>             return;
-<span class="ln"> 441</span>         }
-<span class="ln"> 442</span> 
-<span class="ln"> 443</span>         // --- Movement (ground) ---
-<span class="ln"> 444</span>         if (player.mode == PlayerMode::kGround || player.mode == PlayerMode::kCrouch) {
-<span class="ln"> 445</span>             if (player.mode == PlayerMode::kCrouch) {
-<span class="ln"> 446</span>                 player.crouchTimer -= dt;
-<span class="ln"> 447</span>                 if (player.crouchTimer &lt;= 0.0) {
-<span class="ln"> 448</span>                     player.mode = PlayerMode::kAir;
-<span class="ln"> 449</span>                     player.vy = kJumpVel;
-<span class="ln"> 450</span>                     pending.push_back(kOllie);
-<span class="ln"> 451</span>                     spawnDust();
-<span class="ln"> 452</span>                 }
-<span class="ln"> 453</span>             }
-<span class="ln"> 454</span>             if (cur.left || cur.right) {
-<span class="ln"> 455</span>                 const double dir = cur.left ? -1.0 : 1.0;
-<span class="ln"> 456</span>                 player.vx += dir * kPushAccel * dt;
-<span class="ln"> 457</span>                 player.facing = static_cast&lt;int&gt;(dir);
-<span class="ln"> 458</span>                 player.pushPhase += dt * (4.0 + std::fabs(player.vx) * 0.012);
-<span class="ln"> 459</span>                 if (std::fabs(player.vx) &gt; 160.0 &amp;&amp; rng_() % 5 == 0) spawnDust();
-<span class="ln"> 460</span>             } else {
-<span class="ln"> 461</span>                 // Rolling friction when not pushing.
-<span class="ln"> 462</span>                 player.vx -= player.vx * 1.1 * dt;
-<span class="ln"> 463</span>                 if (std::fabs(player.vx) &lt; 2.0) player.vx = 0.0;
-<span class="ln"> 464</span>             }
-<span class="ln"> 465</span>             // Gravity along the slope: ramps slide you back if you&#x27;re slow.
-<span class="ln"> 466</span>             player.vx -= 520.0 * groundSlope(player.x) * dt;
-<span class="ln"> 467</span>             player.vx = clampd(player.vx, -kMaxBackSpeed, kMaxSpeed);
-<span class="ln"> 468</span>             player.x = clampd(player.x + player.vx * dt, 20.0, kWorldW - 20.0);
-<span class="ln"> 469</span>             const double gh = groundHeight(player.x);
-<span class="ln"> 470</span>             if (gh &lt; player.y - 6.0) {
-<span class="ln"> 471</span>                 // Rolled off an edge: become airborne with current momentum.
-<span class="ln"> 472</span>                 player.mode = PlayerMode::kAir;
-<span class="ln"> 473</span>                 player.vy = -50.0;
-<span class="ln"> 474</span>             } else {
-<span class="ln"> 475</span>                 player.y = gh;
-<span class="ln"> 476</span>                 if (upP &amp;&amp; player.mode == PlayerMode::kGround) {
-<span class="ln"> 477</span>                     player.mode = PlayerMode::kCrouch;
-<span class="ln"> 478</span>                     player.crouchTimer = kCrouchTime;
-<span class="ln"> 479</span>                 }
-<span class="ln"> 480</span>             }
-<span class="ln"> 481</span>         }
-<span class="ln"> 482</span> 
-<span class="ln"> 483</span>         // --- Movement (air): gravity, tricks, grind entry, landing ---
-<span class="ln"> 484</span>         if (player.mode == PlayerMode::kAir) {
-<span class="ln"> 485</span>             updateAirTricks(dt, cur, upP, downP);
-<span class="ln"> 486</span>             player.vy -= kGravity * dt;
-<span class="ln"> 487</span>             player.vx -= player.vx * 0.12 * dt; // light air drag
-<span class="ln"> 488</span>             player.x = clampd(player.x + player.vx * dt, 20.0, kWorldW - 20.0);
-<span class="ln"> 489</span>             player.y += player.vy * dt;
-<span class="ln"> 490</span>             if (player.vx &lt; -20.0) player.facing = -1;
-<span class="ln"> 491</span>             if (player.vx &gt; 20.0) player.facing = 1;
-<span class="ln"> 492</span> 
-<span class="ln"> 493</span>             // Grind entry: falling, fast enough, DOWN pressed over a rail.
-<span class="ln"> 494</span>             if (downP &amp;&amp; player.vy &lt; 200.0 &amp;&amp; std::fabs(player.vx) &gt; kGrindMinSpeed) {
-<span class="ln"> 495</span>                 for (std::size_t i = 0; i &lt; kRails.size(); ++i) {
-<span class="ln"> 496</span>                     if (kRails[i].contains(player.x) &amp;&amp;
-<span class="ln"> 497</span>                         std::fabs(player.y - kRails[i].yAt(player.x)) &lt;= kGrindSnap) {
-<span class="ln"> 498</span>                         player.mode = PlayerMode::kGrind;
-<span class="ln"> 499</span>                         player.grindRail = static_cast&lt;int&gt;(i);
-<span class="ln"> 500</span>                         player.y = kRails[i].yAt(player.x);
-<span class="ln"> 501</span>                         player.vy = 0.0;
-<span class="ln"> 502</span>                         player.grindAccum = 0.0;
-<span class="ln"> 503</span>                         setBanner(&quot;GRINDING!  Ollie (UP) to exit&quot;, 93, 1.2);
-<span class="ln"> 504</span>                         addPopup(player.x, player.y + 50.0, &quot;GRIND!&quot;, 93);
-<span class="ln"> 505</span>                         break;
-<span class="ln"> 506</span>                     }
-<span class="ln"> 507</span>                 }
-<span class="ln"> 508</span>             }
-<span class="ln"> 509</span>             const double gh = groundHeight(player.x);
-<span class="ln"> 510</span>             if (player.vy &lt;= 0.0 &amp;&amp; player.y &lt;= gh) {
-<span class="ln"> 511</span>                 landOnGround(gh);
-<span class="ln"> 512</span>             }
-<span class="ln"> 513</span>         }
-<span class="ln"> 514</span> 
-<span class="ln"> 515</span>         // --- Movement (grind): locked to the rail, friction is low ---
-<span class="ln"> 516</span>         if (player.mode == PlayerMode::kGrind &amp;&amp; player.grindRail &gt;= 0) {
-<span class="ln"> 517</span>             const Rail &amp;rail = kRails[static_cast&lt;std::size_t&gt;(player.grindRail)];
-<span class="ln"> 518</span>             if (upP) { // ollie off the grind -- combo carries into the air
-<span class="ln"> 519</span>                 player.mode = PlayerMode::kAir;
-<span class="ln"> 520</span>                 player.vy = kJumpVel;
-<span class="ln"> 521</span>                 player.grindRail = -1;
-<span class="ln"> 522</span>                 pending.push_back(kOllie);
-<span class="ln"> 523</span>             } else {
-<span class="ln"> 524</span>                 player.x += player.vx * dt;
-<span class="ln"> 525</span>                 player.vx -= player.vx * 0.35 * dt;
-<span class="ln"> 526</span>                 player.y = rail.yAt(player.x);
-<span class="ln"> 527</span>                 if (player.vx &lt; -20.0) player.facing = -1;
-<span class="ln"> 528</span>                 if (player.vx &gt; 20.0) player.facing = 1;
-<span class="ln"> 529</span>                 player.grindAccum += dt;
-<span class="ln"> 530</span>                 while (player.grindAccum &gt;= kGrindTickTime) {
-<span class="ln"> 531</span>                     player.grindAccum -= kGrindTickTime;
-<span class="ln"> 532</span>                     pendingGrindPoints += kGrindTickPoints;
-<span class="ln"> 533</span>                 }
-<span class="ln"> 534</span>                 if (rng_() % 2 == 0) {
-<span class="ln"> 535</span>                     particles.push_back(Particle{player.x, player.y - 5.0, -40.0 * signd(player.vx),
-<span class="ln"> 536</span>                                                  -60.0 - 30.0 * (rng_() % 3), 0.35, 0.35, &#x27;*&#x27;, 93});
-<span class="ln"> 537</span>                 }
-<span class="ln"> 538</span>                 if (!rail.contains(player.x) || std::fabs(player.vx) &lt; 40.0) {
-<span class="ln"> 539</span>                     // Ran off the end (or stalled): drop to the ground below.
-<span class="ln"> 540</span>                     player.mode = PlayerMode::kAir;
-<span class="ln"> 541</span>                     player.grindRail = -1;
-<span class="ln"> 542</span>                     player.vy = -80.0;
-<span class="ln"> 543</span>                     if (player.x &lt; rail.x1 || player.x &gt; rail.x2) {
-<span class="ln"> 544</span>                         player.x = clampd(player.x, std::min(rail.x1, rail.x2),
-<span class="ln"> 545</span>                                           std::max(rail.x1, rail.x2));
-<span class="ln"> 546</span>                         player.y = rail.yAt(player.x);
-<span class="ln"> 547</span>                     }
-<span class="ln"> 548</span>                 }
-<span class="ln"> 549</span>             }
-<span class="ln"> 550</span>         }
-<span class="ln"> 551</span> 
-<span class="ln"> 552</span>         if (player.bumpCooldown &gt; 0.0) player.bumpCooldown -= dt;
-<span class="ln"> 553</span>         checkNpcCollisions();
-<span class="ln"> 554</span>         updateCamera(dt);
-<span class="ln"> 555</span>         prev_ = cur;
-<span class="ln"> 556</span>     }
-<span class="ln"> 557</span> 
-<span class="ln"> 558</span>     void updateAirTricks(double dt, const Input &amp;cur, bool upP, bool downP) {
-<span class="ln"> 559</span>         (void)upP; (void)downP;
-<span class="ln"> 560</span>         // Held grabs: press to grab, press the same key again to release.
-<span class="ln"> 561</span>         if (cur.melon &amp;&amp; !prev_.melon) {
-<span class="ln"> 562</span>             if (player.grab == kMelon) {
-<span class="ln"> 563</span>                 player.grab = -1;
-<span class="ln"> 564</span>                 pending.push_back(kMelon);
-<span class="ln"> 565</span>             } else {
-<span class="ln"> 566</span>                 player.grab = kMelon;
-<span class="ln"> 567</span>                 setBanner(&quot;MELON GRAB -- release before landing!&quot;, 96, 0.8);
-<span class="ln"> 568</span>             }
-<span class="ln"> 569</span>             return;
-<span class="ln"> 570</span>         }
-<span class="ln"> 571</span>         if (cur.indy &amp;&amp; !prev_.indy) {
-<span class="ln"> 572</span>             if (player.grab == kIndy) {
-<span class="ln"> 573</span>                 player.grab = -1;
-<span class="ln"> 574</span>                 pending.push_back(kIndy);
-<span class="ln"> 575</span>             } else {
-<span class="ln"> 576</span>                 player.grab = kIndy;
-<span class="ln"> 577</span>                 setBanner(&quot;INDY GRAB -- release before landing!&quot;, 96, 0.8);
-<span class="ln"> 578</span>             }
-<span class="ln"> 579</span>             return;
-<span class="ln"> 580</span>         }
-<span class="ln"> 581</span>         // Timed flips / spins. One at a time, and not while grabbing.
-<span class="ln"> 582</span>         if (player.activeTrick &gt;= 0) {
-<span class="ln"> 583</span>             const TrickDef &amp;def = kTricks[static_cast&lt;std::size_t&gt;(player.activeTrick)];
-<span class="ln"> 584</span>             player.trickProgress += dt / def.duration;
-<span class="ln"> 585</span>             if (player.trickProgress &gt;= 1.0) {
-<span class="ln"> 586</span>                 pending.push_back(player.activeTrick);
-<span class="ln"> 587</span>                 addPopup(player.x, player.y + 55.0, std::string(def.name) + &quot;!&quot;, 93);
-<span class="ln"> 588</span>                 player.activeTrick = -1;
-<span class="ln"> 589</span>                 player.trickProgress = 0.0;
-<span class="ln"> 590</span>             }
-<span class="ln"> 591</span>             return;
-<span class="ln"> 592</span>         }
-<span class="ln"> 593</span>         if (player.grab &gt;= 0) return;
-<span class="ln"> 594</span>         auto startTrick = [&amp;](int id) {
-<span class="ln"> 595</span>             player.activeTrick = id;
-<span class="ln"> 596</span>             player.trickProgress = 0.0;
-<span class="ln"> 597</span>         };
-<span class="ln"> 598</span>         if (cur.kickflip &amp;&amp; !prev_.kickflip) startTrick(kKickflip);
-<span class="ln"> 599</span>         else if (cur.heelflip &amp;&amp; !prev_.heelflip) startTrick(kHeelflip);
-<span class="ln"> 600</span>         else if (cur.shoveit &amp;&amp; !prev_.shoveit) startTrick(kShoveIt);
-<span class="ln"> 601</span>     }
-<span class="ln"> 602</span> 
-<span class="ln"> 603</span>     // Clean vs. bad landing decides whether the combo banks or bails.
-<span class="ln"> 604</span>     void landOnGround(double gh) {
-<span class="ln"> 605</span>         player.y = gh;
-<span class="ln"> 606</span>         player.vy = 0.0;
-<span class="ln"> 607</span>         if (player.activeTrick &gt;= 0) {
-<span class="ln"> 608</span>             bail(std::string(&quot;incomplete &quot;) +
-<span class="ln"> 609</span>                  kTricks[static_cast&lt;std::size_t&gt;(player.activeTrick)].name + &quot;!&quot;);
-<span class="ln"> 610</span>             return;
-<span class="ln"> 611</span>         }
-<span class="ln"> 612</span>         if (player.grab &gt;= 0) {
-<span class="ln"> 613</span>             bail(std::string(&quot;landed in &quot;) + kTricks[static_cast&lt;std::size_t&gt;(player.grab)].name + &quot;!&quot;);
-<span class="ln"> 614</span>             return;
+<span class="ln">  88</span> static std::chrono::steady_clock::time_point g_programStart =
+<span class="ln">  89</span>     std::chrono::steady_clock::now();
+<span class="ln">  90</span> 
+<span class="ln">  91</span> static double nowSeconds() {
+<span class="ln">  92</span>     return std::chrono::duration&lt;double&gt;(
+<span class="ln">  93</span>                std::chrono::steady_clock::now() - g_programStart)
+<span class="ln">  94</span>         .count();
+<span class="ln">  95</span> }
+<span class="ln">  96</span> 
+<span class="ln">  97</span> // ---------------------------------------------------------------------------
+<span class="ln">  98</span> // Terminal handling (POSIX raw mode + size). Rendering uses ANSI codes, so
+<span class="ln">  99</span> // no graphics library is required.
+<span class="ln"> 100</span> // ---------------------------------------------------------------------------
+<span class="ln"> 101</span> struct TerminalGuard {
+<span class="ln"> 102</span>     termios orig{};
+<span class="ln"> 103</span>     bool active = false;
+<span class="ln"> 104</span> 
+<span class="ln"> 105</span>     TerminalGuard() {
+<span class="ln"> 106</span>         if (::tcgetattr(STDIN_FILENO, &amp;orig) == 0) {
+<span class="ln"> 107</span>             termios raw = orig;
+<span class="ln"> 108</span>             raw.c_lflag &amp;= static_cast&lt;tcflag_t&gt;(~(ICANON | ECHO | ISIG));
+<span class="ln"> 109</span>             raw.c_cc[VMIN] = 0;
+<span class="ln"> 110</span>             raw.c_cc[VTIME] = 0;
+<span class="ln"> 111</span>             if (::tcsetattr(STDIN_FILENO, TCSANOW, &amp;raw) == 0) active = true;
+<span class="ln"> 112</span>         }
+<span class="ln"> 113</span>         std::cout &lt;&lt; &quot;\033[?25l&quot; &lt;&lt; std::flush; // hide cursor
+<span class="ln"> 114</span>     }
+<span class="ln"> 115</span>     ~TerminalGuard() {
+<span class="ln"> 116</span>         if (active) ::tcsetattr(STDIN_FILENO, TCSANOW, &amp;orig);
+<span class="ln"> 117</span>         std::cout &lt;&lt; &quot;\033[?25h\033[0m&quot; &lt;&lt; std::flush; // show cursor, reset colours
+<span class="ln"> 118</span>     }
+<span class="ln"> 119</span>     TerminalGuard(const TerminalGuard&amp;) = delete;
+<span class="ln"> 120</span>     TerminalGuard&amp; operator=(const TerminalGuard&amp;) = delete;
+<span class="ln"> 121</span> };
+<span class="ln"> 122</span> 
+<span class="ln"> 123</span> static void getTerminalSize(int &amp;cols, int &amp;rows) {
+<span class="ln"> 124</span>     winsize ws{};
+<span class="ln"> 125</span>     if (::ioctl(STDOUT_FILENO, TIOCGWINSZ, &amp;ws) == 0 &amp;&amp; ws.ws_col &gt; 0 &amp;&amp; ws.ws_row &gt; 0) {
+<span class="ln"> 126</span>         cols = ws.ws_col;
+<span class="ln"> 127</span>         rows = ws.ws_row;
+<span class="ln"> 128</span>     } else {
+<span class="ln"> 129</span>         const char *c = std::getenv(&quot;COLUMNS&quot;);
+<span class="ln"> 130</span>         const char *r = std::getenv(&quot;LINES&quot;);
+<span class="ln"> 131</span>         cols = c ? std::atoi(c) : 80;
+<span class="ln"> 132</span>         rows = r ? std::atoi(r) : 24;
+<span class="ln"> 133</span>     }
+<span class="ln"> 134</span> }
+<span class="ln"> 135</span> 
+<span class="ln"> 136</span> // ---------------------------------------------------------------------------
+<span class="ln"> 137</span> // Input
+<span class="ln"> 138</span> //
+<span class="ln"> 139</span> // Terminals deliver key *presses* only -- there is no key-release event.
+<span class="ln"> 140</span> // We therefore keep a key &quot;held&quot; for a short window after its last press
+<span class="ln"> 141</span> // and rely on the OS key-repeat to refresh it. That makes held movement
+<span class="ln"> 142</span> // keys feel natural while pressed[] gives clean edge-triggered actions
+<span class="ln"> 143</span> // (ollie, tricks, pause, ...).
+<span class="ln"> 144</span> // ---------------------------------------------------------------------------
+<span class="ln"> 145</span> enum class Key { Left, Right, Up, Down, Space, Enter, Escape, Q, W, A, S, D,
+<span class="ln"> 146</span>                  E, J, K, L, G, P, R, Unknown };
+<span class="ln"> 147</span> 
+<span class="ln"> 148</span> static std::set&lt;Key&gt; g_held;
+<span class="ln"> 149</span> static std::vector&lt;Key&gt; g_pressed;
+<span class="ln"> 150</span> static std::map&lt;Key, double&gt; g_keyLastSeen;
+<span class="ln"> 151</span> static bool g_quitRequested = false;
+<span class="ln"> 152</span> 
+<span class="ln"> 153</span> static void pressKey(Key k) {
+<span class="ln"> 154</span>     if (k == Key::Unknown) return;
+<span class="ln"> 155</span>     g_held.insert(k);
+<span class="ln"> 156</span>     g_keyLastSeen[k] = nowSeconds();
+<span class="ln"> 157</span>     g_pressed.push_back(k);
+<span class="ln"> 158</span> }
+<span class="ln"> 159</span> 
+<span class="ln"> 160</span> static bool wasPressed(Key k) {
+<span class="ln"> 161</span>     return std::find(g_pressed.begin(), g_pressed.end(), k) != g_pressed.end();
+<span class="ln"> 162</span> }
+<span class="ln"> 163</span> static bool isHeld(Key k) { return g_held.count(k) &gt; 0; }
+<span class="ln"> 164</span> 
+<span class="ln"> 165</span> static void expireHeldKeys() {
+<span class="ln"> 166</span>     double now = nowSeconds();
+<span class="ln"> 167</span>     for (auto it = g_keyLastSeen.begin(); it != g_keyLastSeen.end();) {
+<span class="ln"> 168</span>         if (now - it-&gt;second &gt; 0.15) {
+<span class="ln"> 169</span>             g_held.erase(it-&gt;first);
+<span class="ln"> 170</span>             it = g_keyLastSeen.erase(it);
+<span class="ln"> 171</span>         } else {
+<span class="ln"> 172</span>             ++it;
+<span class="ln"> 173</span>         }
+<span class="ln"> 174</span>     }
+<span class="ln"> 175</span> }
+<span class="ln"> 176</span> 
+<span class="ln"> 177</span> static void pollInput() {
+<span class="ln"> 178</span>     struct pollfd pfd;
+<span class="ln"> 179</span>     pfd.fd = STDIN_FILENO;
+<span class="ln"> 180</span>     pfd.events = POLLIN;
+<span class="ln"> 181</span>     pfd.revents = 0;
+<span class="ln"> 182</span>     if (::poll(&amp;pfd, 1, 0) &lt;= 0) return;
+<span class="ln"> 183</span> 
+<span class="ln"> 184</span>     char buf[128];
+<span class="ln"> 185</span>     ssize_t n = ::read(STDIN_FILENO, buf, sizeof(buf));
+<span class="ln"> 186</span>     if (n &lt;= 0) return;
+<span class="ln"> 187</span> 
+<span class="ln"> 188</span>     for (ssize_t i = 0; i &lt; n;) {
+<span class="ln"> 189</span>         unsigned char c = static_cast&lt;unsigned char&gt;(buf[i]);
+<span class="ln"> 190</span>         if (c == 27 &amp;&amp; i + 2 &lt; n &amp;&amp; (buf[i + 1] == &#x27;[&#x27; || buf[i + 1] == &#x27;O&#x27;)) {
+<span class="ln"> 191</span>             Key k = Key::Unknown;
+<span class="ln"> 192</span>             switch (buf[i + 2]) {
+<span class="ln"> 193</span>                 case &#x27;A&#x27;: k = Key::Up; break;
+<span class="ln"> 194</span>                 case &#x27;B&#x27;: k = Key::Down; break;
+<span class="ln"> 195</span>                 case &#x27;C&#x27;: k = Key::Right; break;
+<span class="ln"> 196</span>                 case &#x27;D&#x27;: k = Key::Left; break;
+<span class="ln"> 197</span>             }
+<span class="ln"> 198</span>             pressKey(k);
+<span class="ln"> 199</span>             i += 3;
+<span class="ln"> 200</span>         } else if (c == &#x27;\n&#x27; || c == &#x27;\r&#x27;) {
+<span class="ln"> 201</span>             pressKey(Key::Enter);
+<span class="ln"> 202</span>             ++i;
+<span class="ln"> 203</span>         } else if (c == &#x27; &#x27;) {
+<span class="ln"> 204</span>             pressKey(Key::Space);
+<span class="ln"> 205</span>             ++i;
+<span class="ln"> 206</span>         } else if (c == 3) { // Ctrl+C
+<span class="ln"> 207</span>             g_quitRequested = true;
+<span class="ln"> 208</span>             ++i;
+<span class="ln"> 209</span>         } else if (c &gt;= 32 &amp;&amp; c &lt; 127) {
+<span class="ln"> 210</span>             switch (std::tolower(static_cast&lt;char&gt;(c))) {
+<span class="ln"> 211</span>                 case &#x27;q&#x27;: pressKey(Key::Q); break;
+<span class="ln"> 212</span>                 case &#x27;w&#x27;: pressKey(Key::W); break;
+<span class="ln"> 213</span>                 case &#x27;a&#x27;: pressKey(Key::A); break;
+<span class="ln"> 214</span>                 case &#x27;s&#x27;: pressKey(Key::S); break;
+<span class="ln"> 215</span>                 case &#x27;d&#x27;: pressKey(Key::D); break;
+<span class="ln"> 216</span>                 case &#x27;e&#x27;: pressKey(Key::E); break;
+<span class="ln"> 217</span>                 case &#x27;j&#x27;: pressKey(Key::J); break;
+<span class="ln"> 218</span>                 case &#x27;k&#x27;: pressKey(Key::K); break;
+<span class="ln"> 219</span>                 case &#x27;l&#x27;: pressKey(Key::L); break;
+<span class="ln"> 220</span>                 case &#x27;g&#x27;: pressKey(Key::G); break;
+<span class="ln"> 221</span>                 case &#x27;p&#x27;: pressKey(Key::P); break;
+<span class="ln"> 222</span>                 case &#x27;r&#x27;: pressKey(Key::R); break;
+<span class="ln"> 223</span>             }
+<span class="ln"> 224</span>             ++i;
+<span class="ln"> 225</span>         } else {
+<span class="ln"> 226</span>             ++i;
+<span class="ln"> 227</span>         }
+<span class="ln"> 228</span>     }
+<span class="ln"> 229</span> }
+<span class="ln"> 230</span> 
+<span class="ln"> 231</span> // ---------------------------------------------------------------------------
+<span class="ln"> 232</span> // World geometry: terrain height, rails, decorations, NPCs
+<span class="ln"> 233</span> // ---------------------------------------------------------------------------
+<span class="ln"> 234</span> struct Rail {
+<span class="ln"> 235</span>     float x0, x1;   // world span
+<span class="ln"> 236</span>     float height;   // above the base ground line
+<span class="ln"> 237</span> };
+<span class="ln"> 238</span> 
+<span class="ln"> 239</span> struct Npc {
+<span class="ln"> 240</span>     float x = 0, dir = 1, speed = 3, bob = 0, startleTimer = 0;
+<span class="ln"> 241</span>     int colour = 208;
+<span class="ln"> 242</span> };
+<span class="ln"> 243</span> 
+<span class="ln"> 244</span> static std::vector&lt;Rail&gt; g_rails;
+<span class="ln"> 245</span> static std::vector&lt;Npc&gt; g_npcs;
+<span class="ln"> 246</span> static std::vector&lt;float&gt; g_palmX = {15, 65, 130, 185, 230};
+<span class="ln"> 247</span> static std::vector&lt;float&gt; g_benchX = {25, 90, 150, 210};
+<span class="ln"> 248</span> static std::vector&lt;float&gt; g_umbrellaX = {45, 140, 195};
+<span class="ln"> 249</span> static std::vector&lt;float&gt; g_flagX = {35, 110, 170, 220};
+<span class="ln"> 250</span> static std::vector&lt;std::pair&lt;float, const char*&gt;&gt; g_signs = {
+<span class="ln"> 251</span>     {30, &quot;SKATEPARK&quot;}, {100, &quot;PISMO BEACH&quot;}, {200, &quot;EST. 1998&quot;}};
+<span class="ln"> 252</span> 
+<span class="ln"> 253</span> // Terrain: base flat ground with two kick ramps and one raised deck.
+<span class="ln"> 254</span> // Returns height above the base ground line, in screen rows.
+<span class="ln"> 255</span> static float groundHeightAt(float x) {
+<span class="ln"> 256</span>     if (x &lt; 6.0f || x &gt; WORLD_WIDTH - 6.0f) return 0.0f; // fenced-off ends
+<span class="ln"> 257</span>     // Raised deck: 4 rows high, with 4-column entry/exit slopes.
+<span class="ln"> 258</span>     if (x &gt;= 86 &amp;&amp; x &lt; 90) return (x - 86.0f) / 4.0f * 4.0f;
+<span class="ln"> 259</span>     if (x &gt;= 90 &amp;&amp; x &lt;= 120) return 4.0f;
+<span class="ln"> 260</span>     if (x &gt; 120 &amp;&amp; x &lt;= 124) return 4.0f - (x - 120.0f) / 4.0f * 4.0f;
+<span class="ln"> 261</span>     // Big ramp pair: up 40-&gt;50, down 50-&gt;60 (peak 3 rows).
+<span class="ln"> 262</span>     if (x &gt;= 40 &amp;&amp; x &lt; 50) return (x - 40.0f) / 10.0f * 3.0f;
+<span class="ln"> 263</span>     if (x &gt;= 50 &amp;&amp; x &lt;= 60) return 3.0f - (x - 50.0f) / 10.0f * 3.0f;
+<span class="ln"> 264</span>     // Small ramp pair: up 160-&gt;170, down 170-&gt;180 (peak 2.5 rows).
+<span class="ln"> 265</span>     if (x &gt;= 160 &amp;&amp; x &lt; 170) return (x - 160.0f) / 10.0f * 2.5f;
+<span class="ln"> 266</span>     if (x &gt;= 170 &amp;&amp; x &lt;= 180) return 2.5f - (x - 170.0f) / 10.0f * 2.5f;
+<span class="ln"> 267</span>     return 0.0f;
+<span class="ln"> 268</span> }
+<span class="ln"> 269</span> 
+<span class="ln"> 270</span> static void initWorld() {
+<span class="ln"> 271</span>     g_rails = {
+<span class="ln"> 272</span>         {20, 55, 3.2f},   // long flat rail over the big ramp
+<span class="ln"> 273</span>         {80, 110, 5.5f},  // rail above the deck
+<span class="ln"> 274</span>         {135, 165, 3.2f}, // mid-park rail
+<span class="ln"> 275</span>         {190, 225, 3.6f}, // far rail
+<span class="ln"> 276</span>     };
+<span class="ln"> 277</span>     const float starts[] = {18, 45, 75, 115, 150, 200};
+<span class="ln"> 278</span>     const int colours[] = {208, 75, 220, 47, 213, 202};
+<span class="ln"> 279</span>     g_npcs.clear();
+<span class="ln"> 280</span>     for (int i = 0; i &lt; 6; ++i) {
+<span class="ln"> 281</span>         Npc n;
+<span class="ln"> 282</span>         n.x = starts[i];
+<span class="ln"> 283</span>         n.dir = (i % 2 == 0) ? 1.0f : -1.0f;
+<span class="ln"> 284</span>         n.speed = 2.0f + 0.4f * static_cast&lt;float&gt;(i % 3);
+<span class="ln"> 285</span>         n.colour = colours[i];
+<span class="ln"> 286</span>         g_npcs.push_back(n);
+<span class="ln"> 287</span>     }
+<span class="ln"> 288</span> }
+<span class="ln"> 289</span> 
+<span class="ln"> 290</span> // ---------------------------------------------------------------------------
+<span class="ln"> 291</span> // Player state
+<span class="ln"> 292</span> // ---------------------------------------------------------------------------
+<span class="ln"> 293</span> struct Player {
+<span class="ln"> 294</span>     float x = 18, y = 0, vx = 0, vy = 0; // y = height above local ground
+<span class="ln"> 295</span>     int facing = 1;                       // -1 left, +1 right
+<span class="ln"> 296</span>     bool grounded = true;
+<span class="ln"> 297</span>     bool grinding = false;
+<span class="ln"> 298</span>     const Rail *rail = nullptr;
+<span class="ln"> 299</span>     float grindTime = 0;
+<span class="ln"> 300</span>     bool grindBanked = true;
+<span class="ln"> 301</span>     bool bailing = false;
+<span class="ln"> 302</span>     float bailTimer = 0;
+<span class="ln"> 303</span>     float flipAngle = 0, flipTarget = 0;   // board flip
+<span class="ln"> 304</span>     float spinAngle = 0, spinTarget = 0;   // rider spin
+<span class="ln"> 305</span>     float shoveAngle = 0, shoveTarget = 0; // shove-it rotation
+<span class="ln"> 306</span>     bool grabHeld = false;
+<span class="ln"> 307</span> };
+<span class="ln"> 308</span> 
+<span class="ln"> 309</span> static Player g_player;
+<span class="ln"> 310</span> 
+<span class="ln"> 311</span> // ---------------------------------------------------------------------------
+<span class="ln"> 312</span> // Game state, scoring
+<span class="ln"> 313</span> // ---------------------------------------------------------------------------
+<span class="ln"> 314</span> enum class GameState { Title, Playing, Paused, GameOver };
+<span class="ln"> 315</span> 
+<span class="ln"> 316</span> static GameState g_state = GameState::Title;
+<span class="ln"> 317</span> static int g_score = 0, g_bestScore = 0;
+<span class="ln"> 318</span> static int g_tricksLanded = 0, g_bailCount = 0;
+<span class="ln"> 319</span> static float g_runTimer = RUN_TIME_SECONDS;
+<span class="ln"> 320</span> static float g_camX = 0;
+<span class="ln"> 321</span> static float g_animTime = 0;
+<span class="ln"> 322</span> static std::string g_feedback;
+<span class="ln"> 323</span> static float g_feedbackTimer = 0;
+<span class="ln"> 324</span> 
+<span class="ln"> 325</span> // Pending (unbanked) combo: tricks done since the last landing.
+<span class="ln"> 326</span> static std::vector&lt;std::string&gt; g_pendingNames;
+<span class="ln"> 327</span> static float g_pendingPoints = 0;
+<span class="ln"> 328</span> 
+<span class="ln"> 329</span> static void setFeedback(const std::string &amp;text) {
+<span class="ln"> 330</span>     g_feedback = text;
+<span class="ln"> 331</span>     g_feedbackTimer = 2.5f;
+<span class="ln"> 332</span> }
+<span class="ln"> 333</span> 
+<span class="ln"> 334</span> static void resetPlayer() {
+<span class="ln"> 335</span>     g_player = Player();
+<span class="ln"> 336</span>     g_pendingNames.clear();
+<span class="ln"> 337</span>     g_pendingPoints = 0;
+<span class="ln"> 338</span> }
+<span class="ln"> 339</span> 
+<span class="ln"> 340</span> static void startGame() {
+<span class="ln"> 341</span>     resetPlayer();
+<span class="ln"> 342</span>     g_score = 0;
+<span class="ln"> 343</span>     g_tricksLanded = 0;
+<span class="ln"> 344</span>     g_bailCount = 0;
+<span class="ln"> 345</span>     g_runTimer = RUN_TIME_SECONDS;
+<span class="ln"> 346</span>     g_camX = 0;
+<span class="ln"> 347</span>     initWorld(); // also resets walkers to their start spots
+<span class="ln"> 348</span>     setFeedback(&quot;DROP IN!  Have a good session.&quot;);
+<span class="ln"> 349</span>     g_state = GameState::Playing;
+<span class="ln"> 350</span> }
+<span class="ln"> 351</span> 
+<span class="ln"> 352</span> // ===========================================================================
+<span class="ln"> 353</span> // SCORING &amp; COMBOS
+<span class="ln"> 354</span> // Tricks accumulate into a pending chain while airborne / grinding. A clean
+<span class="ln"> 355</span> // landing banks the whole chain, multiplied by 1 + 0.25 per extra trick.
+<span class="ln"> 356</span> // Bailing throws the pending chain away. Grind time is converted to points
+<span class="ln"> 357</span> // when the grind ends and rides along in the pending chain.
+<span class="ln"> 358</span> // ===========================================================================
+<span class="ln"> 359</span> static void addPendingTrick(const std::string &amp;name, float points) {
+<span class="ln"> 360</span>     g_pendingNames.push_back(name);
+<span class="ln"> 361</span>     g_pendingPoints += points;
+<span class="ln"> 362</span> }
+<span class="ln"> 363</span> 
+<span class="ln"> 364</span> static std::string joinNames() {
+<span class="ln"> 365</span>     std::ostringstream oss;
+<span class="ln"> 366</span>     for (size_t i = 0; i &lt; g_pendingNames.size(); ++i) {
+<span class="ln"> 367</span>         if (i) oss &lt;&lt; &quot; + &quot;;
+<span class="ln"> 368</span>         oss &lt;&lt; g_pendingNames[i];
+<span class="ln"> 369</span>     }
+<span class="ln"> 370</span>     return oss.str();
+<span class="ln"> 371</span> }
+<span class="ln"> 372</span> 
+<span class="ln"> 373</span> static void bankPendingTricks() {
+<span class="ln"> 374</span>     if (g_pendingNames.empty()) return;
+<span class="ln"> 375</span>     float multiplier = 1.0f + 0.25f * static_cast&lt;float&gt;(g_pendingNames.size() - 1);
+<span class="ln"> 376</span>     int points = static_cast&lt;int&gt;(std::lround(g_pendingPoints * multiplier));
+<span class="ln"> 377</span>     g_score += points;
+<span class="ln"> 378</span>     g_bestScore = std::max(g_bestScore, g_score);
+<span class="ln"> 379</span>     g_tricksLanded += static_cast&lt;int&gt;(g_pendingNames.size());
+<span class="ln"> 380</span>     std::ostringstream oss;
+<span class="ln"> 381</span>     oss &lt;&lt; joinNames() &lt;&lt; &quot;  +&quot; &lt;&lt; points &lt;&lt; &quot; PTS&quot;;
+<span class="ln"> 382</span>     if (g_pendingNames.size() &gt; 1)
+<span class="ln"> 383</span>         oss &lt;&lt; &quot;  (x&quot; &lt;&lt; g_pendingNames.size() &lt;&lt; &quot; COMBO!)&quot;;
+<span class="ln"> 384</span>     setFeedback(oss.str());
+<span class="ln"> 385</span>     g_pendingNames.clear();
+<span class="ln"> 386</span>     g_pendingPoints = 0;
+<span class="ln"> 387</span> }
+<span class="ln"> 388</span> 
+<span class="ln"> 389</span> static void bankGrind() {
+<span class="ln"> 390</span>     if (g_player.grindBanked) return;
+<span class="ln"> 391</span>     g_player.grindBanked = true;
+<span class="ln"> 392</span>     if (g_player.grindTime &gt; 0.25f) {
+<span class="ln"> 393</span>         std::ostringstream oss;
+<span class="ln"> 394</span>         oss &lt;&lt; &quot;Rail Grind &quot; &lt;&lt; std::fixed &lt;&lt; std::setprecision(1)
+<span class="ln"> 395</span>             &lt;&lt; g_player.grindTime &lt;&lt; &quot;s&quot;;
+<span class="ln"> 396</span>         addPendingTrick(oss.str(), 150.0f + g_player.grindTime * 120.0f);
+<span class="ln"> 397</span>     }
+<span class="ln"> 398</span> }
+<span class="ln"> 399</span> 
+<span class="ln"> 400</span> // ===========================================================================
+<span class="ln"> 401</span> // TRICKS
+<span class="ln"> 402</span> // Spins, flips and shove-its are tracked as target angles that animate
+<span class="ln"> 403</span> // toward completion while airborne. Landing with an unfinished flip, or
+<span class="ln"> 404</span> // with a spin that is not a multiple of 360 degrees, is a bail. Grabs are
+<span class="ln"> 405</span> // toggled and simply ride along in the pending chain.
+<span class="ln"> 406</span> // ===========================================================================
+<span class="ln"> 407</span> static bool angleIncomplete(float current, float target) {
+<span class="ln"> 408</span>     return std::fabs(current - target) &gt; 6.0f;
+<span class="ln"> 409</span> }
+<span class="ln"> 410</span> static bool angleUnaligned(float angle) {
+<span class="ln"> 411</span>     float rem = std::fmod(std::fabs(angle), 360.0f);
+<span class="ln"> 412</span>     return rem &gt; 6.0f &amp;&amp; rem &lt; 354.0f;
+<span class="ln"> 413</span> }
+<span class="ln"> 414</span> 
+<span class="ln"> 415</span> static void startBail(const std::string &amp;reason) {
+<span class="ln"> 416</span>     g_player.bailing = true;
+<span class="ln"> 417</span>     g_player.bailTimer = 1.2f;
+<span class="ln"> 418</span>     g_player.grinding = false;
+<span class="ln"> 419</span>     g_player.grabHeld = false;
+<span class="ln"> 420</span>     g_player.vy = 6.0f;
+<span class="ln"> 421</span>     g_player.vx *= 0.3f;
+<span class="ln"> 422</span>     ++g_bailCount;
+<span class="ln"> 423</span>     g_pendingNames.clear();
+<span class="ln"> 424</span>     g_pendingPoints = 0;
+<span class="ln"> 425</span>     setFeedback(&quot;BAILED! &quot; + reason + &quot;  Combo lost.&quot;);
+<span class="ln"> 426</span> }
+<span class="ln"> 427</span> 
+<span class="ln"> 428</span> static void respawnPlayer() {
+<span class="ln"> 429</span>     g_player.x = 18;
+<span class="ln"> 430</span>     g_player.y = 0;
+<span class="ln"> 431</span>     g_player.vx = 0;
+<span class="ln"> 432</span>     g_player.vy = 0;
+<span class="ln"> 433</span>     g_player.facing = 1;
+<span class="ln"> 434</span>     g_player.grounded = true;
+<span class="ln"> 435</span>     g_player.grinding = false;
+<span class="ln"> 436</span>     g_player.bailing = false;
+<span class="ln"> 437</span>     g_player.flipAngle = g_player.flipTarget = 0;
+<span class="ln"> 438</span>     g_player.spinAngle = g_player.spinTarget = 0;
+<span class="ln"> 439</span>     g_player.shoveAngle = g_player.shoveTarget = 0;
+<span class="ln"> 440</span>     g_player.grabHeld = false;
+<span class="ln"> 441</span>     g_player.grindTime = 0;
+<span class="ln"> 442</span>     g_player.grindBanked = true;
+<span class="ln"> 443</span>     g_player.rail = nullptr;
+<span class="ln"> 444</span> }
+<span class="ln"> 445</span> 
+<span class="ln"> 446</span> // Called when the board touches the ground after being airborne.
+<span class="ln"> 447</span> static void land() {
+<span class="ln"> 448</span>     g_player.y = 0;
+<span class="ln"> 449</span>     g_player.vy = 0;
+<span class="ln"> 450</span>     g_player.grounded = true;
+<span class="ln"> 451</span>     if (!g_pendingNames.empty()) {
+<span class="ln"> 452</span>         if (angleIncomplete(g_player.flipAngle, g_player.flipTarget) ||
+<span class="ln"> 453</span>             angleUnaligned(g_player.flipAngle)) {
+<span class="ln"> 454</span>             startBail(&quot;Incomplete flip!&quot;);
+<span class="ln"> 455</span>             return;
+<span class="ln"> 456</span>         }
+<span class="ln"> 457</span>         if (angleIncomplete(g_player.spinAngle, g_player.spinTarget) ||
+<span class="ln"> 458</span>             angleUnaligned(g_player.spinAngle)) {
+<span class="ln"> 459</span>             startBail(&quot;You didn&#x27;t land the spin!&quot;);
+<span class="ln"> 460</span>             return;
+<span class="ln"> 461</span>         }
+<span class="ln"> 462</span>         bankPendingTricks();
+<span class="ln"> 463</span>     }
+<span class="ln"> 464</span>     // Reset rotation bookkeeping for the next ollie.
+<span class="ln"> 465</span>     g_player.flipAngle = g_player.flipTarget = 0;
+<span class="ln"> 466</span>     g_player.spinAngle = g_player.spinTarget = 0;
+<span class="ln"> 467</span>     g_player.shoveAngle = g_player.shoveTarget = 0;
+<span class="ln"> 468</span>     g_player.grabHeld = false;
+<span class="ln"> 469</span> }
+<span class="ln"> 470</span> 
+<span class="ln"> 471</span> // ===========================================================================
+<span class="ln"> 472</span> // MOVEMENT &amp; PHYSICS
+<span class="ln"> 473</span> // Ground: A/D (or arrows) accelerate and set facing; W pumps in the facing
+<span class="ln"> 474</span> // direction; S brakes; coasting applies friction. Ramps raise the ground
+<span class="ln"> 475</span> // under you; fast downhill drops launch you into the air. Airborne: gravity
+<span class="ln"> 476</span> // acts, A/D give air control, and rails can be caught. Grinding: speed is
+<span class="ln"> 477</span> // kept, friction is low, SPACE ollies off and S drops off early.
+<span class="ln"> 478</span> // ===========================================================================
+<span class="ln"> 479</span> static void doOllie() {
+<span class="ln"> 480</span>     if (g_player.grinding) {
+<span class="ln"> 481</span>         bankGrind();
+<span class="ln"> 482</span>         g_player.grinding = false;
+<span class="ln"> 483</span>         g_player.rail = nullptr;
+<span class="ln"> 484</span>         g_player.vy = JUMP_VELOCITY * 0.9f;
+<span class="ln"> 485</span>         g_player.y = std::max(g_player.y, 0.1f);
+<span class="ln"> 486</span>         g_player.grounded = false;
+<span class="ln"> 487</span>         return;
+<span class="ln"> 488</span>     }
+<span class="ln"> 489</span>     if (g_player.grounded) {
+<span class="ln"> 490</span>         g_player.vy = JUMP_VELOCITY;
+<span class="ln"> 491</span>         g_player.y = 0.01f;
+<span class="ln"> 492</span>         g_player.grounded = false;
+<span class="ln"> 493</span>     }
+<span class="ln"> 494</span> }
+<span class="ln"> 495</span> 
+<span class="ln"> 496</span> static void enterGrind(const Rail &amp;rail) {
+<span class="ln"> 497</span>     g_player.grinding = true;
+<span class="ln"> 498</span>     g_player.grounded = false;
+<span class="ln"> 499</span>     g_player.rail = &amp;rail;
+<span class="ln"> 500</span>     g_player.grindTime = 0;
+<span class="ln"> 501</span>     g_player.grindBanked = false;
+<span class="ln"> 502</span>     g_player.vy = 0;
+<span class="ln"> 503</span>     g_player.y = rail.height - groundHeightAt(g_player.x);
+<span class="ln"> 504</span>     setFeedback(&quot;GRINDING!  SPACE to jump off, S to drop.&quot;);
+<span class="ln"> 505</span> }
+<span class="ln"> 506</span> 
+<span class="ln"> 507</span> static void updatePlayer(float dt) {
+<span class="ln"> 508</span>     Player &amp;p = g_player;
+<span class="ln"> 509</span> 
+<span class="ln"> 510</span>     // --- Bail tumble: physics only, no input, then respawn. ---
+<span class="ln"> 511</span>     if (p.bailing) {
+<span class="ln"> 512</span>         p.bailTimer -= dt;
+<span class="ln"> 513</span>         p.vy -= GRAVITY * dt;
+<span class="ln"> 514</span>         p.y += p.vy * dt;
+<span class="ln"> 515</span>         p.x = clampf(p.x + p.vx * dt, 4.0f, WORLD_WIDTH - 4.0f);
+<span class="ln"> 516</span>         if (p.y &lt;= 0) { p.y = 0; p.vy = 0; }
+<span class="ln"> 517</span>         if (p.bailTimer &lt;= 0) respawnPlayer();
+<span class="ln"> 518</span>         return;
+<span class="ln"> 519</span>     }
+<span class="ln"> 520</span> 
+<span class="ln"> 521</span>     // --- Ollie (ground) / jump off (grind). ---
+<span class="ln"> 522</span>     if (wasPressed(Key::Space)) doOllie();
+<span class="ln"> 523</span> 
+<span class="ln"> 524</span>     // --- Grinding. ---
+<span class="ln"> 525</span>     if (p.grinding &amp;&amp; p.rail) {
+<span class="ln"> 526</span>         p.grindTime += dt;
+<span class="ln"> 527</span>         if (isHeld(Key::Left)) p.vx -= ACCEL * 0.4f * dt;
+<span class="ln"> 528</span>         if (isHeld(Key::Right)) p.vx += ACCEL * 0.4f * dt;
+<span class="ln"> 529</span>         p.vx -= p.vx * 0.25f * dt; // low rolling friction on the rail
+<span class="ln"> 530</span>         p.vx = clampf(p.vx, -MAX_SPEED, MAX_SPEED);
+<span class="ln"> 531</span>         if (wasPressed(Key::Down)) { // drop off early, keep the grind points
+<span class="ln"> 532</span>             bankGrind();
+<span class="ln"> 533</span>             p.grinding = false;
+<span class="ln"> 534</span>             p.rail = nullptr;
+<span class="ln"> 535</span>             p.grounded = false;
+<span class="ln"> 536</span>             p.vy = 0;
+<span class="ln"> 537</span>             return;
+<span class="ln"> 538</span>         }
+<span class="ln"> 539</span>         p.x += p.vx * dt;
+<span class="ln"> 540</span>         p.y = p.rail-&gt;height - groundHeightAt(p.x);
+<span class="ln"> 541</span>         if (p.x &lt; p.rail-&gt;x0 - 0.5f || p.x &gt; p.rail-&gt;x1 + 0.5f) { // ran off the end
+<span class="ln"> 542</span>             bankGrind();
+<span class="ln"> 543</span>             p.grinding = false;
+<span class="ln"> 544</span>             p.rail = nullptr;
+<span class="ln"> 545</span>             p.grounded = false;
+<span class="ln"> 546</span>             p.vy = 0;
+<span class="ln"> 547</span>         }
+<span class="ln"> 548</span>         return;
+<span class="ln"> 549</span>     }
+<span class="ln"> 550</span> 
+<span class="ln"> 551</span>     // --- Airborne. ---
+<span class="ln"> 552</span>     if (!p.grounded) {
+<span class="ln"> 553</span>         // Tricks (edge-triggered).
+<span class="ln"> 554</span>         if (wasPressed(Key::J)) {
+<span class="ln"> 555</span>             p.flipTarget += 360.0f;
+<span class="ln"> 556</span>             addPendingTrick(&quot;Kickflip&quot;, 100.0f);
+<span class="ln"> 557</span>         }
+<span class="ln"> 558</span>         if (wasPressed(Key::K)) {
+<span class="ln"> 559</span>             p.flipTarget += 360.0f;
+<span class="ln"> 560</span>             addPendingTrick(&quot;Heelflip&quot;, 120.0f);
+<span class="ln"> 561</span>         }
+<span class="ln"> 562</span>         if (wasPressed(Key::L)) {
+<span class="ln"> 563</span>             p.shoveTarget += 180.0f;
+<span class="ln"> 564</span>             addPendingTrick(&quot;Pop Shove-It&quot;, 80.0f);
+<span class="ln"> 565</span>         }
+<span class="ln"> 566</span>         if (wasPressed(Key::G)) {
+<span class="ln"> 567</span>             if (!p.grabHeld) {
+<span class="ln"> 568</span>                 p.grabHeld = true;
+<span class="ln"> 569</span>                 addPendingTrick(&quot;Indie Grab&quot;, 90.0f);
+<span class="ln"> 570</span>             } else {
+<span class="ln"> 571</span>                 p.grabHeld = false;
+<span class="ln"> 572</span>             }
+<span class="ln"> 573</span>         }
+<span class="ln"> 574</span>         if (wasPressed(Key::A) || wasPressed(Key::Left) || wasPressed(Key::Q)) {
+<span class="ln"> 575</span>             p.spinTarget -= 180.0f;
+<span class="ln"> 576</span>             addPendingTrick(&quot;180 Spin&quot;, 60.0f);
+<span class="ln"> 577</span>         }
+<span class="ln"> 578</span>         if (wasPressed(Key::D) || wasPressed(Key::Right) || wasPressed(Key::E)) {
+<span class="ln"> 579</span>             p.spinTarget += 180.0f;
+<span class="ln"> 580</span>             addPendingTrick(&quot;180 Spin&quot;, 60.0f);
+<span class="ln"> 581</span>         }
+<span class="ln"> 582</span>         // Animate rotations toward their targets.
+<span class="ln"> 583</span>         if (p.flipAngle &lt; p.flipTarget)
+<span class="ln"> 584</span>             p.flipAngle = std::min(p.flipTarget, p.flipAngle + FLIP_SPEED * dt);
+<span class="ln"> 585</span>         if (p.spinAngle &lt; p.spinTarget)
+<span class="ln"> 586</span>             p.spinAngle = std::min(p.spinTarget, p.spinAngle + SPIN_SPEED * dt);
+<span class="ln"> 587</span>         else if (p.spinAngle &gt; p.spinTarget)
+<span class="ln"> 588</span>             p.spinAngle = std::max(p.spinTarget, p.spinAngle - SPIN_SPEED * dt);
+<span class="ln"> 589</span>         if (p.shoveAngle &lt; p.shoveTarget)
+<span class="ln"> 590</span>             p.shoveAngle = std::min(p.shoveTarget, p.shoveAngle + SHOVE_SPEED * dt);
+<span class="ln"> 591</span> 
+<span class="ln"> 592</span>         // Air control.
+<span class="ln"> 593</span>         if (isHeld(Key::Left)) p.vx -= ACCEL * 0.45f * dt;
+<span class="ln"> 594</span>         if (isHeld(Key::Right)) p.vx += ACCEL * 0.45f * dt;
+<span class="ln"> 595</span>         if (isHeld(Key::Up)) p.vx += p.facing * ACCEL * 0.3f * dt;
+<span class="ln"> 596</span>         p.vx -= p.vx * AIR_DRAG * dt * 0.1f;
+<span class="ln"> 597</span>         p.vx = clampf(p.vx, -MAX_SPEED, MAX_SPEED);
+<span class="ln"> 598</span> 
+<span class="ln"> 599</span>         float prevY = p.y;
+<span class="ln"> 600</span>         p.vy -= GRAVITY * dt;
+<span class="ln"> 601</span>         p.y += p.vy * dt;
+<span class="ln"> 602</span>         p.x += p.vx * dt;
+<span class="ln"> 603</span> 
+<span class="ln"> 604</span>         // Rail catch: falling through the rail&#x27;s height while over its span.
+<span class="ln"> 605</span>         if (p.vy &lt; 0) {
+<span class="ln"> 606</span>             for (const Rail &amp;rail : g_rails) {
+<span class="ln"> 607</span>                 float localH = rail.height - groundHeightAt(p.x);
+<span class="ln"> 608</span>                 if (p.x &gt;= rail.x0 &amp;&amp; p.x &lt;= rail.x1 &amp;&amp;
+<span class="ln"> 609</span>                     prevY &gt;= localH - 0.01f &amp;&amp; p.y &lt;= localH &amp;&amp;
+<span class="ln"> 610</span>                     std::fabs(p.vx) &gt; 3.0f) {
+<span class="ln"> 611</span>                     enterGrind(rail);
+<span class="ln"> 612</span>                     return;
+<span class="ln"> 613</span>                 }
+<span class="ln"> 614</span>             }
 <span class="ln"> 615</span>         }
-<span class="ln"> 616</span>         player.mode = PlayerMode::kGround;
-<span class="ln"> 617</span>         player.activeTrick = -1;
-<span class="ln"> 618</span>         player.grab = -1;
-<span class="ln"> 619</span>         bankCombo();
-<span class="ln"> 620</span>         spawnDust();
-<span class="ln"> 621</span>     }
-<span class="ln"> 622</span> 
-<span class="ln"> 623</span>     void updateBail(double dt) {
-<span class="ln"> 624</span>         player.bailTimer -= dt;
-<span class="ln"> 625</span>         player.vy -= kGravity * dt;
-<span class="ln"> 626</span>         player.vx -= player.vx * 2.0 * dt;
-<span class="ln"> 627</span>         player.x = clampd(player.x + player.vx * dt, 20.0, kWorldW - 20.0);
-<span class="ln"> 628</span>         const double gh = groundHeight(player.x);
-<span class="ln"> 629</span>         if (player.y &gt; gh) player.y = std::max(gh, player.y + player.vy * dt);
-<span class="ln"> 630</span>         if (player.bailTimer &lt;= 0.0) {
-<span class="ln"> 631</span>             if (bails &gt;= kMaxBails) {
-<span class="ln"> 632</span>                 best = std::max(best, score);
-<span class="ln"> 633</span>                 state = GameState::kGameOver;
-<span class="ln"> 634</span>             } else {
-<span class="ln"> 635</span>                 resetPlayer();
-<span class="ln"> 636</span>             }
-<span class="ln"> 637</span>         }
-<span class="ln"> 638</span>     }
-<span class="ln"> 639</span> 
-<span class="ln"> 640</span>     void updateNpcs(double dt) {
-<span class="ln"> 641</span>         for (NPC &amp;npc : npcs) npc.update(dt);
-<span class="ln"> 642</span>     }
-<span class="ln"> 643</span> 
-<span class="ln"> 644</span>     void checkNpcCollisions() {
-<span class="ln"> 645</span>         if (player.mode == PlayerMode::kBail || player.bumpCooldown &gt; 0.0) return;
-<span class="ln"> 646</span>         for (NPC &amp;npc : npcs) {
-<span class="ln"> 647</span>             const double npcY = groundHeight(npc.x);
-<span class="ln"> 648</span>             if (std::fabs(player.x - npc.x) &lt; 28.0 &amp;&amp; std::fabs(player.y - npcY) &lt; 42.0) {
-<span class="ln"> 649</span>                 if (std::fabs(player.vx) &gt; 180.0) {
-<span class="ln"> 650</span>                     bail(&quot;clipped a tourist!&quot;);
-<span class="ln"> 651</span>                 } else {
-<span class="ln"> 652</span>                     player.vx = -player.vx * 0.3;
-<span class="ln"> 653</span>                     npc.pauseTimer = 1.0;
-<span class="ln"> 654</span>                     player.bumpCooldown = 0.6;
-<span class="ln"> 655</span>                     setBanner(&quot;Bump! Easy, skater...&quot;, 97, 1.0);
-<span class="ln"> 656</span>                 }
-<span class="ln"> 657</span>                 return;
-<span class="ln"> 658</span>             }
-<span class="ln"> 659</span>         }
-<span class="ln"> 660</span>     }
-<span class="ln"> 661</span> 
-<span class="ln"> 662</span>     void updateFx(double dt) {
-<span class="ln"> 663</span>         if (bannerTimer &gt; 0.0) {
-<span class="ln"> 664</span>             bannerTimer -= dt;
-<span class="ln"> 665</span>             if (bannerTimer &lt;= 0.0) banner.clear();
-<span class="ln"> 666</span>         }
-<span class="ln"> 667</span>         for (auto &amp;p : particles) {
-<span class="ln"> 668</span>             p.life -= dt;
-<span class="ln"> 669</span>             p.vy -= 300.0 * dt;
-<span class="ln"> 670</span>             p.x += p.vx * dt;
-<span class="ln"> 671</span>             p.y += p.vy * dt;
-<span class="ln"> 672</span>         }
-<span class="ln"> 673</span>         particles.erase(std::remove_if(particles.begin(), particles.end(),
-<span class="ln"> 674</span>                                        [](const Particle &amp;p) { return p.life &lt;= 0.0; }),
-<span class="ln"> 675</span>                         particles.end());
-<span class="ln"> 676</span>         for (auto &amp;p : popups) {
-<span class="ln"> 677</span>             p.age += dt;
-<span class="ln"> 678</span>             p.y += 25.0 * dt;
-<span class="ln"> 679</span>         }
-<span class="ln"> 680</span>         popups.erase(std::remove_if(popups.begin(), popups.end(),
-<span class="ln"> 681</span>                                     [](const Popup &amp;p) { return p.age &gt;= p.maxAge; }),
-<span class="ln"> 682</span>                      popups.end());
-<span class="ln"> 683</span>     }
-<span class="ln"> 684</span> 
-<span class="ln"> 685</span>     void updateCamera(double dt) {
-<span class="ln"> 686</span>         const double targetX = clampd(player.x - viewW * 0.5 + player.vx * 0.35,
-<span class="ln"> 687</span>                                       0.0, std::max(0.0, kWorldW - viewW));
-<span class="ln"> 688</span>         const double targetY = clampd(player.y - viewH * 0.55, -60.0, 120.0);
-<span class="ln"> 689</span>         camX = lerp(camX, targetX, std::min(1.0, dt * 5.0));
-<span class="ln"> 690</span>         camY = lerp(camY, targetY, std::min(1.0, dt * 4.0));
-<span class="ln"> 691</span>     }
-<span class="ln"> 692</span> 
-<span class="ln"> 693</span>     void spawnDust() {
-<span class="ln"> 694</span>         for (int i = 0; i &lt; 4; ++i) {
-<span class="ln"> 695</span>             particles.push_back(Particle{player.x, player.y + 2.0, 30.0 * (i - 2), 20.0,
-<span class="ln"> 696</span>                                          0.4, 0.4, &#x27;.&#x27;, 90});
-<span class="ln"> 697</span>         }
-<span class="ln"> 698</span>     }
-<span class="ln"> 699</span> 
-<span class="ln"> 700</span>   private:
-<span class="ln"> 701</span>     Input prev_{};
-<span class="ln"> 702</span>     std::mt19937 rng_{1997};
-<span class="ln"> 703</span> };
-<span class="ln"> 704</span> 
-<span class="ln"> 705</span> // ---------------------------------------------------------------------------
-<span class="ln"> 706</span> // 6. RENDERING
-<span class="ln"> 707</span> //    The world is drawn into a character/cell buffer (char + fg + bg), then
-<span class="ln"> 708</span> //    flushed as one ANSI string. Background layers (sunset sky, sun, clouds,
-<span class="ln"> 709</span> //    ocean, Ferris wheel) use parallax; ground, rails, props, NPCs and the
-<span class="ln"> 710</span> //    player are drawn in world coordinates on top. A follow camera keeps
-<span class="ln"> 711</span> //    the player in view with velocity lookahead.
-<span class="ln"> 712</span> // ---------------------------------------------------------------------------
-<span class="ln"> 713</span> 
-<span class="ln"> 714</span> struct Cell {
-<span class="ln"> 715</span>     char ch = &#x27; &#x27;;
-<span class="ln"> 716</span>     int fg = 37;
-<span class="ln"> 717</span>     int bg = -1;
-<span class="ln"> 718</span>     bool bold = false;
-<span class="ln"> 719</span> };
-<span class="ln"> 720</span> using Buffer = std::vector&lt;std::vector&lt;Cell&gt;&gt;;
-<span class="ln"> 721</span> 
-<span class="ln"> 722</span> void plot(Buffer &amp;buf, int sx, int sy, char ch, int fg, int bg = -1, bool bold = false) {
-<span class="ln"> 723</span>     if (sy &lt; 0 || sy &gt;= static_cast&lt;int&gt;(buf.size())) return;
-<span class="ln"> 724</span>     if (sx &lt; 0 || sx &gt;= static_cast&lt;int&gt;(buf[sy].size())) return;
-<span class="ln"> 725</span>     buf[sy][sx] = Cell{ch, fg, bg, bold};
-<span class="ln"> 726</span> }
-<span class="ln"> 727</span> void drawText(Buffer &amp;buf, int sx, int sy, const std::string &amp;text, int fg,
-<span class="ln"> 728</span>               int bg = -1, bool bold = false) {
-<span class="ln"> 729</span>     for (std::size_t i = 0; i &lt; text.size(); ++i)
-<span class="ln"> 730</span>         plot(buf, sx + static_cast&lt;int&gt;(i), sy, text[i], fg, bg, bold);
-<span class="ln"> 731</span> }
-<span class="ln"> 732</span> void drawLineScreen(Buffer &amp;buf, int x0, int y0, int x1, int y1, char ch, int fg) {
-<span class="ln"> 733</span>     const int steps = std::max(std::abs(x1 - x0), std::abs(y1 - y0));
-<span class="ln"> 734</span>     for (int i = 0; i &lt;= steps; ++i) {
-<span class="ln"> 735</span>         const double t = steps == 0 ? 0.0 : static_cast&lt;double&gt;(i) / steps;
-<span class="ln"> 736</span>         plot(buf, x0 + static_cast&lt;int&gt;(std::lround(lerp(x0, x1, t))),
-<span class="ln"> 737</span>              y0 + static_cast&lt;int&gt;(std::lround(lerp(y0, y1, t))), ch, fg);
-<span class="ln"> 738</span>     }
-<span class="ln"> 739</span> }
-<span class="ln"> 740</span> 
-<span class="ln"> 741</span> struct Renderer {
-<span class="ln"> 742</span>     int W, H, rows;  // rows = world area height (H - 5 reserved for HUD)
-<span class="ln"> 743</span>     const Game &amp;g;
-<span class="ln"> 744</span> 
-<span class="ln"> 745</span>     Renderer(const Game &amp;game, int w, int h) : W(w), H(h), rows(h - 5), g(game) {}
-<span class="ln"> 746</span> 
-<span class="ln"> 747</span>     int screenX(double wx) const { return static_cast&lt;int&gt;((wx - g.camX) / kSX); }
-<span class="ln"> 748</span>     int screenY(double wy) const {
-<span class="ln"> 749</span>         return (rows - 1) - static_cast&lt;int&gt;(std::lround((wy - g.camY) / kSY));
+<span class="ln"> 616</span>         if (p.y &lt;= 0) { land(); return; }
+<span class="ln"> 617</span>         p.x = clampf(p.x, 4.0f, WORLD_WIDTH - 4.0f);
+<span class="ln"> 618</span>         return;
+<span class="ln"> 619</span>     }
+<span class="ln"> 620</span> 
+<span class="ln"> 621</span>     // --- Grounded. ---
+<span class="ln"> 622</span>     float prevGroundH = groundHeightAt(p.x);
+<span class="ln"> 623</span>     if (isHeld(Key::Left)) { p.vx -= ACCEL * dt; p.facing = -1; }
+<span class="ln"> 624</span>     if (isHeld(Key::Right)) { p.vx += ACCEL * dt; p.facing = 1; }
+<span class="ln"> 625</span>     if (isHeld(Key::Up)) p.vx += p.facing * ACCEL * 0.6f * dt; // pump
+<span class="ln"> 626</span>     if (isHeld(Key::Down)) {
+<span class="ln"> 627</span>         if (p.vx &gt; 0) p.vx = std::max(0.0f, p.vx - BRAKE_DECEL * dt);
+<span class="ln"> 628</span>         else p.vx = std::min(0.0f, p.vx + BRAKE_DECEL * dt);
+<span class="ln"> 629</span>     } else {
+<span class="ln"> 630</span>         // Rolling friction when no drive input.
+<span class="ln"> 631</span>         if (p.vx &gt; 0) p.vx = std::max(0.0f, p.vx - GROUND_FRICTION * dt);
+<span class="ln"> 632</span>         else if (p.vx &lt; 0) p.vx = std::min(0.0f, p.vx + GROUND_FRICTION * dt);
+<span class="ln"> 633</span>     }
+<span class="ln"> 634</span>     p.vx = clampf(p.vx, -MAX_SPEED, MAX_SPEED);
+<span class="ln"> 635</span>     p.x += p.vx * dt;
+<span class="ln"> 636</span>     if (p.x &lt; 4.0f) { p.x = 4.0f; p.vx = 0; }
+<span class="ln"> 637</span>     if (p.x &gt; WORLD_WIDTH - 4.0f) { p.x = WORLD_WIDTH - 4.0f; p.vx = 0; }
+<span class="ln"> 638</span> 
+<span class="ln"> 639</span>     // Fast downhill drop (e.g. off the deck) launches you.
+<span class="ln"> 640</span>     float newGroundH = groundHeightAt(p.x);
+<span class="ln"> 641</span>     if (prevGroundH - newGroundH &gt; 1.2f &amp;&amp; std::fabs(p.vx) &gt; 9.0f) {
+<span class="ln"> 642</span>         p.grounded = false;
+<span class="ln"> 643</span>         p.vy = std::fabs(p.vx) * 0.30f;
+<span class="ln"> 644</span>         p.y = 0.01f;
+<span class="ln"> 645</span>         setFeedback(&quot;LAUNCH!&quot;);
+<span class="ln"> 646</span>     }
+<span class="ln"> 647</span> }
+<span class="ln"> 648</span> 
+<span class="ln"> 649</span> static void updateNpcs(float dt) {
+<span class="ln"> 650</span>     for (Npc &amp;n : g_npcs) {
+<span class="ln"> 651</span>         if (n.startleTimer &gt; 0) {
+<span class="ln"> 652</span>             n.startleTimer -= dt;
+<span class="ln"> 653</span>             continue;
+<span class="ln"> 654</span>         }
+<span class="ln"> 655</span>         n.bob += dt * 8.0f;
+<span class="ln"> 656</span>         n.x += n.dir * n.speed * dt;
+<span class="ln"> 657</span>         if (n.x &lt; 8.0f) { n.x = 8.0f; n.dir = 1; }
+<span class="ln"> 658</span>         if (n.x &gt; WORLD_WIDTH - 8.0f) { n.x = WORLD_WIDTH - 8.0f; n.dir = -1; }
+<span class="ln"> 659</span>     }
+<span class="ln"> 660</span>     // Bump: running into a pedestrian costs speed (and a startled walker).
+<span class="ln"> 661</span>     for (Npc &amp;n : g_npcs) {
+<span class="ln"> 662</span>         if (n.startleTimer &gt; 0) continue;
+<span class="ln"> 663</span>         if (std::fabs(g_player.x - n.x) &lt; 1.2f &amp;&amp; g_player.y &lt; 2.0f &amp;&amp;
+<span class="ln"> 664</span>             !g_player.bailing) {
+<span class="ln"> 665</span>             n.startleTimer = 0.7f;
+<span class="ln"> 666</span>             g_player.vx *= (std::fabs(g_player.vx) &gt; 18.0f) ? 0.4f : 0.7f;
+<span class="ln"> 667</span>             if (std::fabs(g_player.vx) &gt; 8.0f) setFeedback(&quot;OUCH!  Watch the walkers.&quot;);
+<span class="ln"> 668</span>         }
+<span class="ln"> 669</span>     }
+<span class="ln"> 670</span> }
+<span class="ln"> 671</span> 
+<span class="ln"> 672</span> // Screen dimensions, refreshed from the terminal every frame.
+<span class="ln"> 673</span> static int g_scrW = 80, g_scrH = 24;
+<span class="ln"> 674</span> 
+<span class="ln"> 675</span> static void updateGame(float dt) {
+<span class="ln"> 676</span>     if (g_feedbackTimer &gt; 0) g_feedbackTimer -= dt;
+<span class="ln"> 677</span> 
+<span class="ln"> 678</span>     if (g_state == GameState::Playing) {
+<span class="ln"> 679</span>         g_runTimer -= dt;
+<span class="ln"> 680</span>         if (g_runTimer &lt;= 0) {
+<span class="ln"> 681</span>             g_runTimer = 0;
+<span class="ln"> 682</span>             g_state = GameState::GameOver;
+<span class="ln"> 683</span>             return;
+<span class="ln"> 684</span>         }
+<span class="ln"> 685</span>         updatePlayer(dt);
+<span class="ln"> 686</span>         updateNpcs(dt);
+<span class="ln"> 687</span>     } else {
+<span class="ln"> 688</span>         updateNpcs(dt); // keep the boardwalk alive behind menus
+<span class="ln"> 689</span>     }
+<span class="ln"> 690</span> 
+<span class="ln"> 691</span>     // Follow camera: smooth chase, clamped to the world.
+<span class="ln"> 692</span>     float target = g_player.x - static_cast&lt;float&gt;(g_scrW) / 2.0f;
+<span class="ln"> 693</span>     float maxCam = std::max(0.0f, WORLD_WIDTH - static_cast&lt;float&gt;(g_scrW));
+<span class="ln"> 694</span>     g_camX += (clampf(target, 0.0f, maxCam) - g_camX) * std::min(1.0f, dt * 5.0f);
+<span class="ln"> 695</span>     g_camX = clampf(g_camX, 0.0f, maxCam);
+<span class="ln"> 696</span> }
+<span class="ln"> 697</span> 
+<span class="ln"> 698</span> // ===========================================================================
+<span class="ln"> 699</span> // RENDERING
+<span class="ln"> 700</span> // The scene is drawn into a character + 256-colour cell buffer, then flushed
+<span class="ln"> 701</span> // with one ANSI pass. Layers, back to front: sunset sky, shimmering ocean,
+<span class="ln"> 702</span> // pier and distant palms (parallax), foreground ground (ramps/deck shaped by
+<span class="ln"> 703</span> // groundHeightAt), decorations, rails, NPCs, player, HUD.
+<span class="ln"> 704</span> // ===========================================================================
+<span class="ln"> 705</span> struct Cell {
+<span class="ln"> 706</span>     char ch = &#x27; &#x27;;
+<span class="ln"> 707</span>     int fg = 250;
+<span class="ln"> 708</span>     int bg = 16;
+<span class="ln"> 709</span> };
+<span class="ln"> 710</span> 
+<span class="ln"> 711</span> static std::vector&lt;std::vector&lt;Cell&gt;&gt; g_buf;
+<span class="ln"> 712</span> 
+<span class="ln"> 713</span> static void setCell(int x, int y, char ch, int fg, int bg) {
+<span class="ln"> 714</span>     if (x &gt;= 0 &amp;&amp; x &lt; g_scrW &amp;&amp; y &gt;= 0 &amp;&amp; y &lt; g_scrH)
+<span class="ln"> 715</span>         g_buf[static_cast&lt;size_t&gt;(y)][static_cast&lt;size_t&gt;(x)] = {ch, fg, bg};
+<span class="ln"> 716</span> }
+<span class="ln"> 717</span> 
+<span class="ln"> 718</span> static void drawText(int x, int y, const std::string &amp;text, int fg, int bg) {
+<span class="ln"> 719</span>     for (size_t i = 0; i &lt; text.size(); ++i)
+<span class="ln"> 720</span>         setCell(x + static_cast&lt;int&gt;(i), y, text[i], fg, bg);
+<span class="ln"> 721</span> }
+<span class="ln"> 722</span> 
+<span class="ln"> 723</span> static void drawCentered(int y, const std::string &amp;text, int fg, int bg) {
+<span class="ln"> 724</span>     drawText((g_scrW - static_cast&lt;int&gt;(text.size())) / 2, y, text, fg, bg);
+<span class="ln"> 725</span> }
+<span class="ln"> 726</span> 
+<span class="ln"> 727</span> static int playTop() { return HUD_TOP; }
+<span class="ln"> 728</span> static int playBottom() { return g_scrH - HUD_BOTTOM; }
+<span class="ln"> 729</span> static int groundRow() { return playBottom() - 4; }
+<span class="ln"> 730</span> static int horizonRow() { return groundRow() - 7; }
+<span class="ln"> 731</span> 
+<span class="ln"> 732</span> static int worldToScreenX(float wx) {
+<span class="ln"> 733</span>     return static_cast&lt;int&gt;(std::lround(wx - g_camX));
+<span class="ln"> 734</span> }
+<span class="ln"> 735</span> 
+<span class="ln"> 736</span> static void flushScreen() {
+<span class="ln"> 737</span>     std::cout &lt;&lt; &quot;\033[H&quot;;
+<span class="ln"> 738</span>     int curFg = -1, curBg = -1;
+<span class="ln"> 739</span>     for (int y = 0; y &lt; g_scrH; ++y) {
+<span class="ln"> 740</span>         for (int x = 0; x &lt; g_scrW; ++x) {
+<span class="ln"> 741</span>             const Cell &amp;c = g_buf[static_cast&lt;size_t&gt;(y)][static_cast&lt;size_t&gt;(x)];
+<span class="ln"> 742</span>             if (c.fg != curFg || c.bg != curBg) {
+<span class="ln"> 743</span>                 std::cout &lt;&lt; &quot;\033[38;5;&quot; &lt;&lt; c.fg &lt;&lt; &quot;m\033[48;5;&quot; &lt;&lt; c.bg &lt;&lt; &quot;m&quot;;
+<span class="ln"> 744</span>                 curFg = c.fg;
+<span class="ln"> 745</span>                 curBg = c.bg;
+<span class="ln"> 746</span>             }
+<span class="ln"> 747</span>             std::cout &lt;&lt; c.ch;
+<span class="ln"> 748</span>         }
+<span class="ln"> 749</span>         if (y + 1 &lt; g_scrH) std::cout &lt;&lt; &#x27;\n&#x27;;
 <span class="ln"> 750</span>     }
-<span class="ln"> 751</span> };
-<span class="ln"> 752</span> 
-<span class="ln"> 753</span> void drawFerrisWheel(Renderer &amp;r, Buffer &amp;buf);
-<span class="ln"> 754</span> void drawBackground(Renderer &amp;r, Buffer &amp;buf) {
-<span class="ln"> 755</span>     // Sunset sky gradient (background bands by row fraction).
-<span class="ln"> 756</span>     for (int row = 0; row &lt; r.rows; ++row) {
-<span class="ln"> 757</span>         const double f = r.rows &gt; 1 ? static_cast&lt;double&gt;(row) / (r.rows - 1) : 0.0;
-<span class="ln"> 758</span>         const int bg = f &lt; 0.45 ? 44 : (f &lt; 0.65 ? 45 : (f &lt; 0.82 ? 43 : 41));
-<span class="ln"> 759</span>         for (int col = 0; col &lt; r.W; ++col) buf[row][col].bg = bg;
-<span class="ln"> 760</span>     }
-<span class="ln"> 761</span>     // Sun, fixed-ish on screen (slow parallax).
-<span class="ln"> 762</span>     const int sunX = r.W - 22 - static_cast&lt;int&gt;(r.g.camX * 0.02);
-<span class="ln"> 763</span>     const int sunY = 5;
-<span class="ln"> 764</span>     for (int dy = -3; dy &lt;= 3; ++dy)
-<span class="ln"> 765</span>         for (int dx = -3; dx &lt;= 3; ++dx)
-<span class="ln"> 766</span>             if (dx * dx + dy * dy &lt;= 9) plot(buf, sunX + dx, sunY + dy, &#x27; &#x27;, 93, 43, true);
-<span class="ln"> 767</span>     plot(buf, sunX, sunY, &#x27;*&#x27;, 93, 43, true);
-<span class="ln"> 768</span>     // Drifting clouds (parallax 0.3).
-<span class="ln"> 769</span>     const int cloudY[4] = {2, 4, 3, 6};
-<span class="ln"> 770</span>     for (int i = 0; i &lt; 4; ++i) {
-<span class="ln"> 771</span>         const double span = static_cast&lt;double&gt;(r.W) + 24.0;
-<span class="ln"> 772</span>         const double cx = std::fmod(200.0 * i + r.g.time * 14.0 - r.g.camX * 0.3, span);
-<span class="ln"> 773</span>         const int sx = static_cast&lt;int&gt;(cx) - 12;
-<span class="ln"> 774</span>         drawText(buf, sx, cloudY[i], &quot;  ___   &quot;, 37, 47);
-<span class="ln"> 775</span>         drawText(buf, sx, cloudY[i] + 1, &quot; (___)  &quot;, 37, 47);
-<span class="ln"> 776</span>     }
-<span class="ln"> 777</span>     // Ocean band behind the ground, animated foam.
-<span class="ln"> 778</span>     const int horizon = r.screenY(5.0);
-<span class="ln"> 779</span>     for (int row = horizon - 1; row &lt;= horizon + 2 &amp;&amp; row &lt; r.rows; ++row) {
-<span class="ln"> 780</span>         if (row &lt; 0) continue;
-<span class="ln"> 781</span>         for (int col = 0; col &lt; r.W; ++col) {
-<span class="ln"> 782</span>             const bool wave = ((col + static_cast&lt;int&gt;(r.g.time * 4.0) + row * 2) % 3 == 0);
-<span class="ln"> 783</span>             buf[row][col].bg = 44;
-<span class="ln"> 784</span>             buf[row][col].ch = wave ? &#x27;~&#x27; : &#x27; &#x27;;
-<span class="ln"> 785</span>             buf[row][col].fg = 96;
-<span class="ln"> 786</span>         }
-<span class="ln"> 787</span>     }
-<span class="ln"> 788</span>     // Distant Ferris wheel (rotating spokes = environmental motion).
-<span class="ln"> 789</span>     drawFerrisWheel(r, buf);
-<span class="ln"> 790</span> }
-<span class="ln"> 791</span> 
-<span class="ln"> 792</span> void drawFerrisWheel(Renderer &amp;r, Buffer &amp;buf) {
-<span class="ln"> 793</span>     const double cx = 3260.0, cy = 170.0, rad = 85.0;
-<span class="ln"> 794</span>     const int csx = r.screenX(cx), csy = r.screenY(cy);
-<span class="ln"> 795</span>     const int radCells = static_cast&lt;int&gt;(rad / kSY);
-<span class="ln"> 796</span>     for (int deg = 0; deg &lt; 360; deg += 6) {
-<span class="ln"> 797</span>         const double a = deg * kPi / 180.0;
-<span class="ln"> 798</span>         plot(buf, csx + static_cast&lt;int&gt;(std::lround(std::cos(a) * radCells)),
-<span class="ln"> 799</span>              csy + static_cast&lt;int&gt;(std::lround(std::sin(a) * radCells)), &#x27;*&#x27;, 93);
+<span class="ln"> 751</span>     std::cout &lt;&lt; std::flush;
+<span class="ln"> 752</span> }
+<span class="ln"> 753</span> 
+<span class="ln"> 754</span> static void fillSkyGradient(int top, int bottom) {
+<span class="ln"> 755</span>     static const int palette[] = {53, 89, 125, 135, 165, 203, 209, 210};
+<span class="ln"> 756</span>     for (int y = top; y &lt; bottom; ++y) {
+<span class="ln"> 757</span>         float t = (bottom &lt;= top) ? 0.0f
+<span class="ln"> 758</span>                                   : static_cast&lt;float&gt;(y - top) / static_cast&lt;float&gt;(bottom - top);
+<span class="ln"> 759</span>         int idx = std::min(static_cast&lt;int&gt;(t * 7.999f), 7);
+<span class="ln"> 760</span>         for (int x = 0; x &lt; g_scrW; ++x)
+<span class="ln"> 761</span>             setCell(x, y, &#x27; &#x27;, 250, palette[idx]);
+<span class="ln"> 762</span>     }
+<span class="ln"> 763</span> }
+<span class="ln"> 764</span> 
+<span class="ln"> 765</span> static void renderBackground() {
+<span class="ln"> 766</span>     int top = playTop(), horizon = horizonRow(), ground = groundRow();
+<span class="ln"> 767</span>     fillSkyGradient(top, horizon);
+<span class="ln"> 768</span> 
+<span class="ln"> 769</span>     // Low sun over the ocean (parallax: barely moves with the camera).
+<span class="ln"> 770</span>     int sunX = 35 - static_cast&lt;int&gt;(g_camX * 0.1f);
+<span class="ln"> 771</span>     int sunY = horizon - 3;
+<span class="ln"> 772</span>     for (int dy = -3; dy &lt;= 3; ++dy)
+<span class="ln"> 773</span>         for (int dx = -3; dx &lt;= 3; ++dx)
+<span class="ln"> 774</span>             if (dx * dx + dy * dy &lt;= 9) setCell(sunX + dx, sunY + dy, &#x27; &#x27;, 220, 220);
+<span class="ln"> 775</span> 
+<span class="ln"> 776</span>     // Drifting clouds.
+<span class="ln"> 777</span>     for (int i = 0; i &lt; 4; ++i) {
+<span class="ln"> 778</span>         int cx = static_cast&lt;int&gt;(std::fmod(
+<span class="ln"> 779</span>             i * 47.0f - g_camX * 0.25f + g_animTime * 1.2f, g_scrW + 40.0f)) - 20;
+<span class="ln"> 780</span>         int cy = top + 2 + (i * 2) % 5;
+<span class="ln"> 781</span>         drawText(cx, cy, &quot;   _--_   &quot;, 255, 255);
+<span class="ln"> 782</span>         drawText(cx + 1, cy + 1, &quot; _------_ &quot;, 255, 255);
+<span class="ln"> 783</span>     }
+<span class="ln"> 784</span> 
+<span class="ln"> 785</span>     // Shimmering ocean band between horizon and ground.
+<span class="ln"> 786</span>     for (int y = horizon; y &lt; ground; ++y) {
+<span class="ln"> 787</span>         for (int x = 0; x &lt; g_scrW; ++x) {
+<span class="ln"> 788</span>             int bg = (y % 2 == 0) ? 17 : 24;
+<span class="ln"> 789</span>             char ch = ((x * 3 + static_cast&lt;int&gt;(g_animTime * 2) + y * 5) % 7 == 0)
+<span class="ln"> 790</span>                           ? &#x27;~&#x27; : &#x27; &#x27;;
+<span class="ln"> 791</span>             setCell(x, y, ch, 31, bg);
+<span class="ln"> 792</span>         }
+<span class="ln"> 793</span>     }
+<span class="ln"> 794</span> 
+<span class="ln"> 795</span>     // Distant pier silhouette on the horizon.
+<span class="ln"> 796</span>     int pierOffset = -static_cast&lt;int&gt;(g_camX * 0.2f) % 8;
+<span class="ln"> 797</span>     for (int x = pierOffset; x &lt; g_scrW; x += 8) {
+<span class="ln"> 798</span>         drawText(x, horizon - 1, &quot;____&quot;, 17, 17);
+<span class="ln"> 799</span>         for (int d = 0; d &lt; 3; ++d) setCell(x + 1, horizon + d, &#x27;|&#x27;, 17, 17);
 <span class="ln"> 800</span>     }
-<span class="ln"> 801</span>     for (int k = 0; k &lt; 8; ++k) {
-<span class="ln"> 802</span>         const double a = r.g.time * 0.35 + k * kPi / 4.0;
-<span class="ln"> 803</span>         drawLineScreen(buf, csx, csy,
-<span class="ln"> 804</span>                        csx + static_cast&lt;int&gt;(std::lround(std::cos(a) * radCells)),
-<span class="ln"> 805</span>                        csy + static_cast&lt;int&gt;(std::lround(std::sin(a) * radCells)), &#x27;.&#x27;, 95);
-<span class="ln"> 806</span>     }
-<span class="ln"> 807</span>     plot(buf, csx, csy, &#x27;O&#x27;, 93, -1, true);
-<span class="ln"> 808</span>     const int groundRow = r.screenY(groundHeight(cx));
-<span class="ln"> 809</span>     drawLineScreen(buf, csx - 4, csy, csx, groundRow, &#x27;|&#x27;, 90);
-<span class="ln"> 810</span>     drawLineScreen(buf, csx + 4, csy, csx, groundRow, &#x27;|&#x27;, 90);
-<span class="ln"> 811</span> }
-<span class="ln"> 812</span> 
-<span class="ln"> 813</span> void drawGround(Renderer &amp;r, Buffer &amp;buf) {
-<span class="ln"> 814</span>     for (int sx = 0; sx &lt; r.W; ++sx) {
-<span class="ln"> 815</span>         const double wx = r.g.camX + sx * kSX + kSX * 0.5;
-<span class="ln"> 816</span>         const int grow = r.screenY(groundHeight(wx));
-<span class="ln"> 817</span>         const bool wood = wx &lt; 850.0 || wx &gt; 3350.0;
-<span class="ln"> 818</span>         const int bg = wood ? 41 : 100;
-<span class="ln"> 819</span>         for (int row = grow; row &lt; r.rows; ++row) {
-<span class="ln"> 820</span>             Cell &amp;c = buf[row][sx];
-<span class="ln"> 821</span>             c.bg = bg;
-<span class="ln"> 822</span>             c.fg = 37;
-<span class="ln"> 823</span>             c.ch = &#x27; &#x27;;
-<span class="ln"> 824</span>             if (row == grow) {
-<span class="ln"> 825</span>                 c.ch = &#x27;-&#x27;;
-<span class="ln"> 826</span>                 c.fg = 97;
-<span class="ln"> 827</span>                 c.bold = true;
-<span class="ln"> 828</span>             } else if (wood &amp;&amp; sx % 4 == 0) {
-<span class="ln"> 829</span>                 c.ch = &#x27;|&#x27;;
-<span class="ln"> 830</span>             } else if (!wood &amp;&amp; ((sx * 3 + row * 7) % 17 == 0)) {
-<span class="ln"> 831</span>                 c.ch = &#x27;.&#x27;;
-<span class="ln"> 832</span>                 c.fg = 90;
-<span class="ln"> 833</span>             }
-<span class="ln"> 834</span>         }
-<span class="ln"> 835</span>     }
-<span class="ln"> 836</span> }
-<span class="ln"> 837</span> 
-<span class="ln"> 838</span> void drawRails(Renderer &amp;r, Buffer &amp;buf) {
-<span class="ln"> 839</span>     for (const Rail &amp;rail : kRails) {
-<span class="ln"> 840</span>         const int steps = static_cast&lt;int&gt;(std::hypot(rail.x2 - rail.x1, rail.y2 - rail.y1) / 5.0);
-<span class="ln"> 841</span>         for (int i = 0; i &lt; steps; i += 14) {  // support posts
-<span class="ln"> 842</span>             const double t = static_cast&lt;double&gt;(i) / std::max(1, steps);
-<span class="ln"> 843</span>             const double px = lerp(rail.x1, rail.x2, t);
-<span class="ln"> 844</span>             const int psx = r.screenX(px);
-<span class="ln"> 845</span>             const int top = r.screenY(rail.yAt(px));
-<span class="ln"> 846</span>             for (int row = top + 1; row &lt;= top + 3; ++row) plot(buf, psx, row, &#x27;|&#x27;, 90);
-<span class="ln"> 847</span>         }
-<span class="ln"> 848</span>         const char ch = std::fabs(rail.y2 - rail.y1) &lt; 8.0 ? &#x27;=&#x27;
-<span class="ln"> 849</span>                         : (rail.y2 &gt; rail.y1 ? &#x27;/&#x27; : &#x27;\\&#x27;);
-<span class="ln"> 850</span>         const int x0 = r.screenX(rail.x1), y0 = r.screenY(rail.y1);
-<span class="ln"> 851</span>         const int x1 = r.screenX(rail.x2), y1 = r.screenY(rail.y2);
-<span class="ln"> 852</span>         drawLineScreen(buf, x0, y0, x1, y1, ch, 93);
-<span class="ln"> 853</span>     }
-<span class="ln"> 854</span> }
-<span class="ln"> 855</span> 
-<span class="ln"> 856</span> void drawProps(Renderer &amp;r, Buffer &amp;buf) {
-<span class="ln"> 857</span>     for (const Prop &amp;prop : kProps) {
-<span class="ln"> 858</span>         const int sx = r.screenX(prop.x);
-<span class="ln"> 859</span>         const int grow = r.screenY(groundHeight(prop.x));
-<span class="ln"> 860</span>         if (sx &lt; -12 || sx &gt;= r.W + 12) continue;
-<span class="ln"> 861</span>         const std::string &amp;kind = prop.kind;
-<span class="ln"> 862</span>         if (kind == &quot;palm&quot;) {
-<span class="ln"> 863</span>             const int sway = static_cast&lt;int&gt;(std::sin(r.g.time * 1.2 + prop.x * 0.01));
-<span class="ln"> 864</span>             for (int i = 1; i &lt;= 5; ++i)
-<span class="ln"> 865</span>                 plot(buf, sx + (i &gt;= 4 ? sway : 0), grow - i, &#x27;|&#x27;, 95);
-<span class="ln"> 866</span>             drawText(buf, sx - 3 + sway, grow - 6, &quot;&lt;*^^^*&gt;&quot;, 42, -1, true);
-<span class="ln"> 867</span>         } else if (kind == &quot;bench&quot;) {
-<span class="ln"> 868</span>             drawText(buf, sx - 2, grow - 2, &quot;__|__&quot;, 37, -1, true);
-<span class="ln"> 869</span>             drawText(buf, sx - 2, grow - 1, &quot;|___|&quot;, 37);
-<span class="ln"> 870</span>         } else if (kind == &quot;icecream&quot;) {
-<span class="ln"> 871</span>             drawText(buf, sx - 3, grow - 5, &quot;  _____  &quot;, 37, 96);
-<span class="ln"> 872</span>             drawText(buf, sx - 3, grow - 4, &quot; |     | &quot;, 37, 47);
-<span class="ln"> 873</span>             drawText(buf, sx - 3, grow - 3, &quot; | ICE | &quot;, 93, 47, true);
-<span class="ln"> 874</span>             drawText(buf, sx - 3, grow - 2, &quot; |     | &quot;, 37, 47);
-<span class="ln"> 875</span>             drawText(buf, sx - 3, grow - 1, &quot; |_____| &quot;, 37, 47);
-<span class="ln"> 876</span>         } else if (kind == &quot;umbrella&quot;) {
-<span class="ln"> 877</span>             plot(buf, sx, grow - 1, &#x27;|&#x27;, 90);
-<span class="ln"> 878</span>             plot(buf, sx, grow - 2, &#x27;|&#x27;, 90);
-<span class="ln"> 879</span>             drawText(buf, sx - 2, grow - 4, &quot;/\\/\\/&quot;, 91, -1, true);
-<span class="ln"> 880</span>         } else if (kind == &quot;flag&quot;) {
-<span class="ln"> 881</span>             for (int i = 1; i &lt;= 4; ++i) plot(buf, sx, grow - i, &#x27;|&#x27;, 90);
-<span class="ln"> 882</span>             const int wave = static_cast&lt;int&gt;(std::sin(r.g.time * 3.0 + prop.x)) &gt; 0 ? 0 : 1;
-<span class="ln"> 883</span>             drawText(buf, sx + 1, grow - 4 + wave, &quot;==&gt;&quot;, 91, -1, true);
-<span class="ln"> 884</span>         } else if (kind == &quot;lamp&quot;) {
-<span class="ln"> 885</span>             for (int i = 1; i &lt;= 5; ++i) plot(buf, sx, grow - i, &#x27;|&#x27;, 90);
-<span class="ln"> 886</span>             plot(buf, sx, grow - 6, &#x27;*&#x27;, 93, -1, true);
-<span class="ln"> 887</span>         } else if (kind == &quot;trash&quot;) {
-<span class="ln"> 888</span>             drawText(buf, sx - 1, grow - 1, &quot;[]&quot;, 90);
-<span class="ln"> 889</span>         } else if (kind == &quot;surfrack&quot;) {
-<span class="ln"> 890</span>             drawText(buf, sx - 1, grow - 3, &quot;| |&quot;, 37);
-<span class="ln"> 891</span>             drawText(buf, sx - 1, grow - 2, &quot;| |&quot;, 37);
-<span class="ln"> 892</span>             drawText(buf, sx - 1, grow - 1, &quot;|_|&quot;, 37);
-<span class="ln"> 893</span>             plot(buf, sx - 3, grow - 4, &#x27;|&#x27;, 96);
-<span class="ln"> 894</span>             plot(buf, sx - 3, grow - 3, &#x27;|&#x27;, 96);
-<span class="ln"> 895</span>             plot(buf, sx - 3, grow - 2, &#x27;|&#x27;, 96);
-<span class="ln"> 896</span>             plot(buf, sx - 3, grow - 1, &#x27;|&#x27;, 96);
-<span class="ln"> 897</span>         } else if (kind == &quot;banner&quot;) {
-<span class="ln"> 898</span>             drawText(buf, sx - 9, r.screenY(130.0), &quot; GOLDEN STATE * 1997 * &quot;, 93, 41, true);
-<span class="ln"> 899</span>         }
-<span class="ln"> 900</span>     }
-<span class="ln"> 901</span> }
-<span class="ln"> 902</span> 
-<span class="ln"> 903</span> void drawNpcs(Renderer &amp;r, Buffer &amp;buf) {
-<span class="ln"> 904</span>     for (const NPC &amp;npc : r.g.npcs) {
-<span class="ln"> 905</span>         const int sx = r.screenX(npc.x);
-<span class="ln"> 906</span>         const int grow = r.screenY(groundHeight(npc.x));
-<span class="ln"> 907</span>         if (sx &lt; -3 || sx &gt;= r.W + 3) continue;
-<span class="ln"> 908</span>         const int f = npc.dir &gt; 0 ? 1 : -1;
-<span class="ln"> 909</span>         const bool step = static_cast&lt;int&gt;(npc.phase * 6.0) % 2 == 0;
-<span class="ln"> 910</span>         const int headRow = npc.type == 3 ? grow - 3 : grow - 3;
-<span class="ln"> 911</span>         const int torsoRow = npc.type == 3 ? grow - 2 : grow - 2;
-<span class="ln"> 912</span>         plot(buf, sx, headRow, &#x27;O&#x27;, 93);                    // head
-<span class="ln"> 913</span>         plot(buf, sx, headRow - 1, &#x27;^&#x27;, npc.fg, -1, true);  // cap
-<span class="ln"> 914</span>         plot(buf, sx, torsoRow, &#x27;|&#x27;, npc.fg);               // torso
-<span class="ln"> 915</span>         if (step) {
-<span class="ln"> 916</span>             plot(buf, sx - 1, grow - 1, &#x27;/&#x27;, 37);
-<span class="ln"> 917</span>             plot(buf, sx + 1, grow - 1, &#x27;\\&#x27;, 37);
-<span class="ln"> 918</span>         } else {
-<span class="ln"> 919</span>             plot(buf, sx - 1, grow - 1, &#x27;\\&#x27;, 37);
-<span class="ln"> 920</span>             plot(buf, sx + 1, grow - 1, &#x27;/&#x27;, 37);
-<span class="ln"> 921</span>         }
-<span class="ln"> 922</span>         if (npc.type == 4) { // surfer carries a board
-<span class="ln"> 923</span>             for (int i = 1; i &lt;= 4; ++i) plot(buf, sx + f * 2, grow - i, &#x27;|&#x27;, 96);
-<span class="ln"> 924</span>         }
-<span class="ln"> 925</span>         if (npc.type == 2) plot(buf, sx + f, headRow, &#x27;*&#x27;, 97); // camera flash
-<span class="ln"> 926</span>     }
-<span class="ln"> 927</span> }
-<span class="ln"> 928</span> 
-<span class="ln"> 929</span> void drawBoard(Renderer &amp;r, Buffer &amp;buf, int cx, int cy, double angle, int fg) {
-<span class="ln"> 930</span>     (void)r;
-<span class="ln"> 931</span>     const double dx = std::cos(angle), dy = -std::sin(angle); // screen y flips
-<span class="ln"> 932</span>     for (int t = -2; t &lt;= 2; ++t) {
-<span class="ln"> 933</span>         const int px = cx + static_cast&lt;int&gt;(std::lround(dx * t));
-<span class="ln"> 934</span>         const int py = cy + static_cast&lt;int&gt;(std::lround(dy * t));
-<span class="ln"> 935</span>         char ch = &#x27;-&#x27;;
-<span class="ln"> 936</span>         if (std::fabs(dy) &gt; std::fabs(dx)) ch = &#x27;|&#x27;;
-<span class="ln"> 937</span>         else if (dy &lt; 0.0) ch = &#x27;/&#x27;;
-<span class="ln"> 938</span>         else if (dy &gt; 0.0) ch = &#x27;\\&#x27;;
-<span class="ln"> 939</span>         plot(buf, px, py, ch, fg, -1, true);
-<span class="ln"> 940</span>     }
-<span class="ln"> 941</span>     if (std::fabs(dy) &lt; 0.35) {
-<span class="ln"> 942</span>         plot(buf, cx - 2, cy + 1, &#x27;.&#x27;, 37);
-<span class="ln"> 943</span>         plot(buf, cx + 2, cy + 1, &#x27;.&#x27;, 37);
-<span class="ln"> 944</span>     }
-<span class="ln"> 945</span> }
-<span class="ln"> 946</span> 
-<span class="ln"> 947</span> void drawPlayer(Renderer &amp;r, Buffer &amp;buf) {
-<span class="ln"> 948</span>     const Player &amp;p = r.g.player;
-<span class="ln"> 949</span>     const int sx = r.screenX(p.x);
-<span class="ln"> 950</span>     const int sy = r.screenY(p.y);
-<span class="ln"> 951</span>     if (sx &lt; -8 || sx &gt;= r.W + 8) return;
-<span class="ln"> 952</span>     const int f = p.facing;
-<span class="ln"> 953</span> 
-<span class="ln"> 954</span>     if (p.mode == PlayerMode::kBail) {
-<span class="ln"> 955</span>         // Fallen skater: body on the ground, board slid away.
-<span class="ln"> 956</span>         const int boardOff = static_cast&lt;int&gt;(std::lround((1.3 - p.bailTimer) * 8.0));
-<span class="ln"> 957</span>         drawBoard(r, buf, sx + boardOff, sy + 1, 0.4, 91);
-<span class="ln"> 958</span>         drawText(buf, sx - 2, sy, &quot;O|\\&quot;, 96, -1, true);
-<span class="ln"> 959</span>         return;
-<span class="ln"> 960</span>     }
-<span class="ln"> 961</span> 
-<span class="ln"> 962</span>     // Board angle: slope when grinding, rotation when flipping/spinning.
-<span class="ln"> 963</span>     double angle = 0.0;
-<span class="ln"> 964</span>     if (p.mode == PlayerMode::kGrind &amp;&amp; p.grindRail &gt;= 0) {
-<span class="ln"> 965</span>         const Rail &amp;rail = kRails[static_cast&lt;std::size_t&gt;(p.grindRail)];
-<span class="ln"> 966</span>         angle = std::atan2(rail.y2 - rail.y1, rail.x2 - rail.x1);
-<span class="ln"> 967</span>         if (p.vx &lt; 0) angle = -angle;
-<span class="ln"> 968</span>     } else if (p.mode == PlayerMode::kAir &amp;&amp; p.activeTrick &gt;= 0) {
-<span class="ln"> 969</span>         angle = p.trickProgress * 2.0 * kPi;
-<span class="ln"> 970</span>     } else if (p.mode == PlayerMode::kGround || p.mode == PlayerMode::kCrouch) {
-<span class="ln"> 971</span>         angle = std::atan(groundSlope(p.x));
-<span class="ln"> 972</span>     }
-<span class="ln"> 973</span>     drawBoard(r, buf, sx, sy, angle, 91);
-<span class="ln"> 974</span> 
-<span class="ln"> 975</span>     const bool crouched = p.mode == PlayerMode::kCrouch || p.mode == PlayerMode::kGrind;
-<span class="ln"> 976</span>     const int legRow = sy - 1;
-<span class="ln"> 977</span>     const int torsoRow = crouched ? sy - 2 : sy - 2;
-<span class="ln"> 978</span>     const int headRow = crouched ? sy - 3 : sy - 4;
-<span class="ln"> 979</span>     if (crouched) {
-<span class="ln"> 980</span>         plot(buf, sx, legRow, &#x27;v&#x27;, 34, -1, true);   // bent knees
-<span class="ln"> 981</span>     } else {
-<span class="ln"> 982</span>         plot(buf, sx + f, legRow, &#x27;/&#x27;, 34, -1, true);
-<span class="ln"> 983</span>         plot(buf, sx - f, legRow, &#x27;\\&#x27;, 34, -1, true);
-<span class="ln"> 984</span>     }
-<span class="ln"> 985</span>     plot(buf, sx, torsoRow, &#x27;|&#x27;, 96, -1, true);     // teal tank top
-<span class="ln"> 986</span>     if (p.mode == PlayerMode::kAir &amp;&amp; p.grab &gt;= 0) {
-<span class="ln"> 987</span>         plot(buf, sx + f, legRow, &#x27;*&#x27;, 93, -1, true); // hand down to the board
-<span class="ln"> 988</span>         plot(buf, sx - f, torsoRow, &#x27;\\&#x27;, 96);
-<span class="ln"> 989</span>     } else if (p.mode == PlayerMode::kAir) {
-<span class="ln"> 990</span>         plot(buf, sx + f, headRow, &#x27;*&#x27;, 96, -1, true); // arms up
-<span class="ln"> 991</span>         plot(buf, sx - f, headRow, &#x27;*&#x27;, 96, -1, true);
-<span class="ln"> 992</span>     } else {
-<span class="ln"> 993</span>         plot(buf, sx + f, torsoRow, &#x27;/&#x27;, 96);
-<span class="ln"> 994</span>         plot(buf, sx - f, torsoRow, &#x27;\\&#x27;, 96);
-<span class="ln"> 995</span>     }
-<span class="ln"> 996</span>     plot(buf, sx, headRow, &#x27;O&#x27;, 93, -1, true);      // head
-<span class="ln"> 997</span>     plot(buf, sx, headRow - 1, &#x27;^&#x27;, 95, -1, true);  // backwards cap
-<span class="ln"> 998</span> 
-<span class="ln"> 999</span>     // Swirl marker while spinning a 360 shove-it.
-<span class="ln">1000</span>     if (p.mode == PlayerMode::kAir &amp;&amp; p.activeTrick == kShoveIt) {
-<span class="ln">1001</span>         const double a = p.trickProgress * 2.0 * kPi;
-<span class="ln">1002</span>         plot(buf, sx + static_cast&lt;int&gt;(std::lround(std::cos(a) * 3.0)),
-<span class="ln">1003</span>              headRow - 1 + static_cast&lt;int&gt;(std::lround(std::sin(a) * 2.0)), &#x27;*&#x27;, 93);
-<span class="ln">1004</span>     }
-<span class="ln">1005</span> }
-<span class="ln">1006</span> 
-<span class="ln">1007</span> void drawFx(Renderer &amp;r, Buffer &amp;buf) {
-<span class="ln">1008</span>     for (const Particle &amp;p : r.g.particles) plot(buf, r.screenX(p.x), r.screenY(p.y), p.ch, p.fg);
-<span class="ln">1009</span>     for (const Popup &amp;p : r.g.popups) {
-<span class="ln">1010</span>         const int alpha = p.age &lt; p.maxAge - 0.3 ? 97 : 90;
-<span class="ln">1011</span>         (void)alpha;
-<span class="ln">1012</span>         drawText(buf, r.screenX(p.x) - 3, r.screenY(p.y), p.text, p.fg, -1, true);
-<span class="ln">1013</span>     }
-<span class="ln">1014</span> }
-<span class="ln">1015</span> 
-<span class="ln">1016</span> // --- HUD -------------------------------------------------------------------
-<span class="ln">1017</span> 
-<span class="ln">1018</span> std::string hudLine(const Game &amp;g, int which, int W) {
-<span class="ln">1019</span>     std::string s;
-<span class="ln">1020</span>     if (which == 0) {
-<span class="ln">1021</span>         s = &quot; GOLDEN STATE SKATEPARK &#x27;97 &quot;;
-<span class="ln">1022</span>         s += &quot; | SCORE &quot; + sixDigits(g.score);
-<span class="ln">1023</span>         s += &quot; | BEST &quot; + sixDigits(g.best);
-<span class="ln">1024</span>         s += &quot; | BAILS &quot; + std::to_string(g.bails) + &quot;/&quot; + std::to_string(kMaxBails);
-<span class="ln">1025</span>         const char *st = g.state == GameState::kPaused ? &quot;PAUSED&quot;
-<span class="ln">1026</span>                          : g.player.mode == PlayerMode::kAir ? &quot;AIR&quot;
-<span class="ln">1027</span>                          : g.player.mode == PlayerMode::kGrind ? &quot;GRIND&quot;
-<span class="ln">1028</span>                          : g.player.mode == PlayerMode::kBail ? &quot;BAILED&quot; : &quot;GROUND&quot;;
-<span class="ln">1029</span>         s += &quot; | &quot; + std::string(st);
-<span class="ln">1030</span>     } else if (which == 1) {
-<span class="ln">1031</span>         s = &quot; COMBO: &quot;;
-<span class="ln">1032</span>         if (g.pending.empty() &amp;&amp; g.pendingGrindPoints &lt;= 0) {
-<span class="ln">1033</span>             s += &quot;-- chain tricks, then land clean to bank --&quot;;
-<span class="ln">1034</span>         } else {
-<span class="ln">1035</span>             s += g.pendingNames() + &quot;  =&quot; + std::to_string(g.pendingPoints()) +
-<span class="ln">1036</span>                  &quot;  x&quot; + twoDecimals(g.comboMultiplier()) + &quot;  (land to bank!)&quot;;
-<span class="ln">1037</span>         }
-<span class="ln">1038</span>         if (g.player.activeTrick &gt;= 0) {
-<span class="ln">1039</span>             const TrickDef &amp;def = kTricks[static_cast&lt;std::size_t&gt;(g.player.activeTrick)];
-<span class="ln">1040</span>             s += &quot;   &gt;&gt;&gt; &quot; + std::string(def.name) + &quot; &quot; +
-<span class="ln">1041</span>                  std::to_string(static_cast&lt;int&gt;(g.player.trickProgress * 100.0 + 0.5)) + &quot;%&quot;;
-<span class="ln">1042</span>         }
-<span class="ln">1043</span>         if (g.player.grab &gt;= 0) {
-<span class="ln">1044</span>             s += &quot;   &gt;&gt;&gt; &quot; + std::string(kTricks[static_cast&lt;std::size_t&gt;(g.player.grab)].name) +
-<span class="ln">1045</span>                  &quot; (release before landing!)&quot;;
-<span class="ln">1046</span>         }
-<span class="ln">1047</span>     } else if (which == 2) {
-<span class="ln">1048</span>         const double mph = std::fabs(g.player.vx) * 0.0447;
-<span class="ln">1049</span>         const double ft = std::max(0.0, g.player.y) * 0.0656;
-<span class="ln">1050</span>         char buf[128];
-<span class="ln">1051</span>         std::snprintf(buf, sizeof(buf), &quot; SPEED %4.1f mph | HEIGHT %4.1f ft | ZONE: %s&quot;,
-<span class="ln">1052</span>                       mph, ft, zoneName(g.player.x));
-<span class="ln">1053</span>         s = buf;
-<span class="ln">1054</span>     } else if (which == 3) { // banner / landing feedback
-<span class="ln">1055</span>         if (!g.banner.empty()) {
-<span class="ln">1056</span>             return centered(g.banner, W);
-<span class="ln">1057</span>         }
-<span class="ln">1058</span>         return &quot; Clean landings bank your combo. Bailed landings lose it. &quot;
-<span class="ln">1059</span>                &quot;Three bails end the run.&quot;;
-<span class="ln">1060</span>     } else { // controls
-<span class="ln">1061</span>         return &quot; LEFT/RIGHT or A/D: push   UP/W/SPACE: ollie   DOWN/S: grind on a rail   &quot;
-<span class="ln">1062</span>                &quot;J kickflip   K heelflip   L 360 shove-it   I melon   O indy   P pause   R restart   Q quit&quot;;
+<span class="ln"> 801</span> 
+<span class="ln"> 802</span>     // Seagulls drifting on parallax.
+<span class="ln"> 803</span>     for (int i = 0; i &lt; 5; ++i) {
+<span class="ln"> 804</span>         float gx = std::fmod(i * 53.0f + g_animTime * 6.0f - g_camX * 0.5f,
+<span class="ln"> 805</span>                              WORLD_WIDTH + 40.0f) - 20.0f;
+<span class="ln"> 806</span>         int row = top + 3 + (i * 2) % 5 + static_cast&lt;int&gt;(std::sin(g_animTime * 1.7f + i * 2.0f));
+<span class="ln"> 807</span>         const char *flap = (static_cast&lt;int&gt;(g_animTime * 5 + i) % 2 == 0) ? &quot;v&quot; : &quot;/\\&quot;;
+<span class="ln"> 808</span>         drawText(static_cast&lt;int&gt;(gx), row, flap, 255, 255);
+<span class="ln"> 809</span>     }
+<span class="ln"> 810</span> }
+<span class="ln"> 811</span> 
+<span class="ln"> 812</span> static void renderGround() {
+<span class="ln"> 813</span>     int ground = groundRow();
+<span class="ln"> 814</span>     for (int x = 0; x &lt; g_scrW; ++x) {
+<span class="ln"> 815</span>         float wx = g_camX + static_cast&lt;float&gt;(x);
+<span class="ln"> 816</span>         int top = ground - static_cast&lt;int&gt;(std::lround(groundHeightAt(wx)));
+<span class="ln"> 817</span>         for (int y = top; y &lt; playBottom(); ++y) {
+<span class="ln"> 818</span>             if (y == top) {
+<span class="ln"> 819</span>                 // Surface row: lighter concrete, marked edge on slopes.
+<span class="ln"> 820</span>                 setCell(x, y, &#x27;_&#x27;, 180, 240);
+<span class="ln"> 821</span>             } else {
+<span class="ln"> 822</span>                 char ch = ((x * 5 + y * 3) % 11 == 0) ? &#x27;.&#x27; : &#x27; &#x27;;
+<span class="ln"> 823</span>                 setCell(x, y, ch, 244, 236);
+<span class="ln"> 824</span>             }
+<span class="ln"> 825</span>         }
+<span class="ln"> 826</span>     }
+<span class="ln"> 827</span> }
+<span class="ln"> 828</span> 
+<span class="ln"> 829</span> static void renderDecorations() {
+<span class="ln"> 830</span>     int ground = groundRow();
+<span class="ln"> 831</span> 
+<span class="ln"> 832</span>     for (float px : g_palmX) { // palms sway gently with the breeze
+<span class="ln"> 833</span>         int sx = worldToScreenX(px);
+<span class="ln"> 834</span>         int base = ground - static_cast&lt;int&gt;(std::lround(groundHeightAt(px)));
+<span class="ln"> 835</span>         for (int i = 1; i &lt;= 9; ++i) {
+<span class="ln"> 836</span>             int sway = (i &gt; 6) ? static_cast&lt;int&gt;(std::sin(g_animTime * 1.5f + px) * 1.0f) : 0;
+<span class="ln"> 837</span>             setCell(sx + sway, base - i, &#x27;|&#x27;, 130, 240);
+<span class="ln"> 838</span>         }
+<span class="ln"> 839</span>         int top = base - 10;
+<span class="ln"> 840</span>         int sway = static_cast&lt;int&gt;(std::sin(g_animTime * 1.5f + px) * 1.0f);
+<span class="ln"> 841</span>         drawText(sx - 3 + sway, top, &quot;*\\/  \\/*&quot;, 48, 240);
+<span class="ln"> 842</span>         drawText(sx - 2 + sway, top - 1, &quot;  *  &quot;, 48, 240);
+<span class="ln"> 843</span>     }
+<span class="ln"> 844</span>     for (float bx : g_benchX) {
+<span class="ln"> 845</span>         int sx = worldToScreenX(bx);
+<span class="ln"> 846</span>         int base = ground - static_cast&lt;int&gt;(std::lround(groundHeightAt(bx)));
+<span class="ln"> 847</span>         drawText(sx, base - 1, &quot;=====&quot;, 166, 240);
+<span class="ln"> 848</span>         setCell(sx + 1, base, &#x27;|&#x27;, 166, 236);
+<span class="ln"> 849</span>         setCell(sx + 3, base, &#x27;|&#x27;, 166, 236);
+<span class="ln"> 850</span>     }
+<span class="ln"> 851</span>     for (float ux : g_umbrellaX) {
+<span class="ln"> 852</span>         int sx = worldToScreenX(ux);
+<span class="ln"> 853</span>         int base = ground - static_cast&lt;int&gt;(std::lround(groundHeightAt(ux)));
+<span class="ln"> 854</span>         setCell(sx, base - 1, &#x27;|&#x27;, 250, 240);
+<span class="ln"> 855</span>         setCell(sx, base - 2, &#x27;|&#x27;, 250, 240);
+<span class="ln"> 856</span>         drawText(sx - 3, base - 3, &quot;/\\/\\/\\/\\&quot;, 203, 240);
+<span class="ln"> 857</span>     }
+<span class="ln"> 858</span>     for (float fx : g_flagX) {
+<span class="ln"> 859</span>         int sx = worldToScreenX(fx);
+<span class="ln"> 860</span>         int base = ground - static_cast&lt;int&gt;(std::lround(groundHeightAt(fx)));
+<span class="ln"> 861</span>         setCell(sx, base - 4, &#x27;|&#x27;, 250, 240);
+<span class="ln"> 862</span>         const char *flag = (static_cast&lt;int&gt;(g_animTime * 4) % 2 == 0) ? &quot;&gt;&gt;&gt;&quot; : &quot; &gt;&gt;&quot;;
+<span class="ln"> 863</span>         drawText(sx + 1, base - 5, flag, 196, 240);
+<span class="ln"> 864</span>     }
+<span class="ln"> 865</span>     for (auto &amp;sign : g_signs) {
+<span class="ln"> 866</span>         int sx = worldToScreenX(sign.first);
+<span class="ln"> 867</span>         int base = ground - static_cast&lt;int&gt;(std::lround(groundHeightAt(sign.first)));
+<span class="ln"> 868</span>         setCell(sx + 2, base - 1, &#x27;|&#x27;, 250, 240);
+<span class="ln"> 869</span>         drawText(sx, base - 3, sign.second, 16, 220);
+<span class="ln"> 870</span>     }
+<span class="ln"> 871</span> }
+<span class="ln"> 872</span> 
+<span class="ln"> 873</span> static void renderRails() {
+<span class="ln"> 874</span>     int ground = groundRow();
+<span class="ln"> 875</span>     for (const Rail &amp;rail : g_rails) {
+<span class="ln"> 876</span>         int y = ground - static_cast&lt;int&gt;(std::lround(rail.height));
+<span class="ln"> 877</span>         for (float wx = rail.x0; wx &lt;= rail.x1; wx += 1.0f) {
+<span class="ln"> 878</span>             int sx = worldToScreenX(wx);
+<span class="ln"> 879</span>             setCell(sx, y, &#x27;=&#x27;, 220, 240);
+<span class="ln"> 880</span>             if (static_cast&lt;int&gt;(wx) % 6 == 0) {
+<span class="ln"> 881</span>                 int bottom = ground - static_cast&lt;int&gt;(std::lround(groundHeightAt(wx)));
+<span class="ln"> 882</span>                 for (int yy = y + 1; yy &lt; bottom; ++yy) setCell(sx, yy, &#x27;|&#x27;, 250, 240);
+<span class="ln"> 883</span>             }
+<span class="ln"> 884</span>         }
+<span class="ln"> 885</span>     }
+<span class="ln"> 886</span> }
+<span class="ln"> 887</span> 
+<span class="ln"> 888</span> static void renderNpcs() {
+<span class="ln"> 889</span>     int ground = groundRow();
+<span class="ln"> 890</span>     for (const Npc &amp;n : g_npcs) {
+<span class="ln"> 891</span>         int sx = worldToScreenX(n.x);
+<span class="ln"> 892</span>         int base = ground - static_cast&lt;int&gt;(std::lround(groundHeightAt(n.x)));
+<span class="ln"> 893</span>         setCell(sx, base - 2, &#x27;o&#x27;, n.colour, 240); // head
+<span class="ln"> 894</span>         setCell(sx, base - 1, &#x27;|&#x27;, n.colour, 240); // body
+<span class="ln"> 895</span>         char leg = (static_cast&lt;int&gt;(n.bob) % 2 == 0) ? &#x27;/&#x27; : &#x27;\\&#x27;;
+<span class="ln"> 896</span>         setCell(sx - 1, base, leg, n.colour, 236);
+<span class="ln"> 897</span>         setCell(sx + 1, base, n.dir &gt; 0 ? &#x27;\\&#x27; : &#x27;/&#x27;, n.colour, 236);
+<span class="ln"> 898</span>         if (n.startleTimer &gt; 0) setCell(sx, base - 3, &#x27;!&#x27;, 196, 240);
+<span class="ln"> 899</span>     }
+<span class="ln"> 900</span> }
+<span class="ln"> 901</span> 
+<span class="ln"> 902</span> static void renderPlayer() {
+<span class="ln"> 903</span>     const Player &amp;p = g_player;
+<span class="ln"> 904</span>     int sx = worldToScreenX(p.x);
+<span class="ln"> 905</span>     int feet = groundRow() -
+<span class="ln"> 906</span>                static_cast&lt;int&gt;(std::lround(p.y + groundHeightAt(p.x)));
+<span class="ln"> 907</span> 
+<span class="ln"> 908</span>     // Bail tumble: a flailing rider and a board flying off separately.
+<span class="ln"> 909</span>     if (p.bailing) {
+<span class="ln"> 910</span>         setCell(sx, feet - 2, &#x27;X&#x27;, 196, 240);
+<span class="ln"> 911</span>         setCell(sx, feet - 1, &#x27;*&#x27;, 196, 240);
+<span class="ln"> 912</span>         setCell(sx - 1, feet, &#x27;*&#x27;, 196, 236);
+<span class="ln"> 913</span>         drawText(sx + 3, feet - 1, &quot;===&quot;, 220, 240);
+<span class="ln"> 914</span>         return;
+<span class="ln"> 915</span>     }
+<span class="ln"> 916</span> 
+<span class="ln"> 917</span>     // Board shape from flip angle (horizontal / diagonal / vertical).
+<span class="ln"> 918</span>     std::string board;
+<span class="ln"> 919</span>     float flipRem = std::fmod(std::fabs(p.flipAngle), 360.0f);
+<span class="ln"> 920</span>     int phase = static_cast&lt;int&gt;(flipRem / 45.0f) % 8;
+<span class="ln"> 921</span>     bool flipping = std::fabs(p.flipAngle - p.flipTarget) &gt; 0.5f;
+<span class="ln"> 922</span>     bool shoving = std::fmod(std::fabs(p.shoveAngle), 360.0f) &gt; 6.0f &amp;&amp;
+<span class="ln"> 923</span>                    std::fmod(std::fabs(p.shoveAngle), 360.0f) &lt; 354.0f;
+<span class="ln"> 924</span>     int boardOffset = 0;
+<span class="ln"> 925</span>     if (flipping) {
+<span class="ln"> 926</span>         board = (phase == 0 || phase == 4) ? &quot;====&quot; :
+<span class="ln"> 927</span>                 (phase == 2 || phase == 6) ? &quot;  | &quot; : &quot;/\\  &quot;;
+<span class="ln"> 928</span>         if (phase == 3 || phase == 7) board = &quot;\\/  &quot;;
+<span class="ln"> 929</span>     } else if (shoving) {
+<span class="ln"> 930</span>         board = &quot;/\\  &quot;;
+<span class="ln"> 931</span>         boardOffset = (p.facing &gt; 0) ? -1 : 1;
+<span class="ln"> 932</span>     } else {
+<span class="ln"> 933</span>         board = (p.facing &gt; 0) ? &quot;===&gt;&quot; : &quot;&lt;===&quot;;
+<span class="ln"> 934</span>     }
+<span class="ln"> 935</span>     drawText(sx - 2 + boardOffset, feet, board, 220, 240);
+<span class="ln"> 936</span>     if (p.grounded || p.grinding) { // wheels
+<span class="ln"> 937</span>         setCell(sx - 1, feet + 1, &#x27;o&#x27;, 250, 236);
+<span class="ln"> 938</span>         setCell(sx + 1, feet + 1, &#x27;o&#x27;, 250, 236);
+<span class="ln"> 939</span>     }
+<span class="ln"> 940</span> 
+<span class="ln"> 941</span>     // Legs.
+<span class="ln"> 942</span>     std::string legs;
+<span class="ln"> 943</span>     if (p.grinding) legs = &quot;||&quot;;
+<span class="ln"> 944</span>     else if (!p.grounded) legs = (p.facing &gt; 0) ? &quot;/\\&quot; : &quot;\\/&quot;;
+<span class="ln"> 945</span>     else legs = (p.facing &gt; 0) ? &quot;/\\&quot; : &quot;\\/&quot;;
+<span class="ln"> 946</span>     drawText(sx - 1, feet - 1, legs, 214, 240);
+<span class="ln"> 947</span> 
+<span class="ln"> 948</span>     // Torso + arms (grab reaches down to the board).
+<span class="ln"> 949</span>     setCell(sx, feet - 2, &#x27;|&#x27;, 39, 240);
+<span class="ln"> 950</span>     if (p.grabHeld) {
+<span class="ln"> 951</span>         setCell(sx + (p.facing &gt; 0 ? 1 : -1), feet - 1, &#x27;/&#x27;, 39, 240);
+<span class="ln"> 952</span>         setCell(sx, feet - 1, &#x27;|&#x27;, 39, 240);
+<span class="ln"> 953</span>     } else {
+<span class="ln"> 954</span>         setCell(sx + (p.facing &gt; 0 ? 1 : -1), feet - 2, &#x27;\\&#x27;, 39, 240);
+<span class="ln"> 955</span>     }
+<span class="ln"> 956</span> 
+<span class="ln"> 957</span>     // Head.
+<span class="ln"> 958</span>     setCell(sx, feet - 3, &#x27;o&#x27;, 214, 240);
+<span class="ln"> 959</span> }
+<span class="ln"> 960</span> 
+<span class="ln"> 961</span> static void renderHud() {
+<span class="ln"> 962</span>     // Top bar.
+<span class="ln"> 963</span>     for (int x = 0; x &lt; g_scrW; ++x) {
+<span class="ln"> 964</span>         setCell(x, 0, &#x27; &#x27;, 250, 16);
+<span class="ln"> 965</span>         setCell(x, 1, &#x27; &#x27;, 250, 16);
+<span class="ln"> 966</span>         setCell(x, 2, &#x27;-&#x27;, 90, 16);
+<span class="ln"> 967</span>     }
+<span class="ln"> 968</span>     drawText(1, 0, &quot;SCORE &quot; + padScore(g_score, 6), 220, 16);
+<span class="ln"> 969</span>     drawText(18, 0, &quot;BEST &quot; + padScore(g_bestScore, 6), 93, 16);
+<span class="ln"> 970</span>     std::ostringstream combo;
+<span class="ln"> 971</span>     if (!g_pendingNames.empty())
+<span class="ln"> 972</span>         combo &lt;&lt; &quot;COMBO x&quot; &lt;&lt; g_pendingNames.size() &lt;&lt; &quot;  +&quot; &lt;&lt; static_cast&lt;int&gt;(g_pendingPoints) &lt;&lt; &quot; PENDING&quot;;
+<span class="ln"> 973</span>     else
+<span class="ln"> 974</span>         combo &lt;&lt; &quot;COMBO -&quot;;
+<span class="ln"> 975</span>     drawText(40, 0, combo.str(), 96, 16);
+<span class="ln"> 976</span>     drawText(g_scrW - 34, 0, &quot;SPEED &quot; + std::to_string(static_cast&lt;int&gt;(std::fabs(g_player.vx) * 2.2f)) + &quot; mph&quot;, 94, 16);
+<span class="ln"> 977</span>     drawText(g_scrW - 16, 0, &quot;TIME &quot; + formatTime(g_runTimer), 196, 16);
+<span class="ln"> 978</span> 
+<span class="ln"> 979</span>     if (g_feedbackTimer &gt; 0 &amp;&amp; !g_feedback.empty()) {
+<span class="ln"> 980</span>         drawCentered(1, g_feedback, 220, 17);
+<span class="ln"> 981</span>     } else if (!g_pendingNames.empty()) {
+<span class="ln"> 982</span>         drawCentered(1, &quot;PENDING: &quot; + joinNames(), 93, 16);
+<span class="ln"> 983</span>     } else {
+<span class="ln"> 984</span>         drawCentered(1, &quot;PISMO BEACH SKATEPARK  -  EST. 1998&quot;, 96, 16);
+<span class="ln"> 985</span>     }
+<span class="ln"> 986</span> 
+<span class="ln"> 987</span>     // Bottom controls bar.
+<span class="ln"> 988</span>     for (int y = g_scrH - HUD_BOTTOM; y &lt; g_scrH; ++y)
+<span class="ln"> 989</span>         for (int x = 0; x &lt; g_scrW; ++x) setCell(x, y, &#x27; &#x27;, 250, 16);
+<span class="ln"> 990</span>     drawText(1, g_scrH - 3,
+<span class="ln"> 991</span>              &quot;A/D or Arrows: move/turn    W/Up: pump    S/Down: brake    SPACE: ollie&quot;,
+<span class="ln"> 992</span>              250, 16);
+<span class="ln"> 993</span>     std::string stateStr = g_player.grinding ? &quot;GRINDING&quot;
+<span class="ln"> 994</span>                            : g_player.bailing ? &quot;BAILED!&quot;
+<span class="ln"> 995</span>                            : g_player.grounded ? &quot;GROUND&quot; : &quot;AIR&quot;;
+<span class="ln"> 996</span>     drawText(1, g_scrH - 2,
+<span class="ln"> 997</span>              &quot;AIR: J kickflip  K heelflip  L shove-it  G grab  A/D or Q/E spin    P pause  R restart&quot;,
+<span class="ln"> 998</span>              250, 16);
+<span class="ln"> 999</span>     drawText(g_scrW - 12, g_scrH - 2, &quot;STATE: &quot; + stateStr, 220, 16);
+<span class="ln">1000</span> }
+<span class="ln">1001</span> 
+<span class="ln">1002</span> static void renderTitle() {
+<span class="ln">1003</span>     fillSkyGradient(0, g_scrH * 2 / 3);
+<span class="ln">1004</span>     int oceanTop = g_scrH * 2 / 3;
+<span class="ln">1005</span>     for (int y = oceanTop; y &lt; g_scrH; ++y)
+<span class="ln">1006</span>         for (int x = 0; x &lt; g_scrW; ++x)
+<span class="ln">1007</span>             setCell(x, y, ((x * 3 + static_cast&lt;int&gt;(g_animTime * 2) + y) % 7 == 0) ? &#x27;~&#x27; : &#x27; &#x27;,
+<span class="ln">1008</span>                     31, (y % 2 == 0) ? 17 : 24);
+<span class="ln">1009</span>     // Sun + a little ASCII skater.
+<span class="ln">1010</span>     drawCentered(3, &quot;SKATEPARK &#x27;98&quot;, 220, 210);
+<span class="ln">1011</span>     drawCentered(5, &quot;PISMO BEACH  -  CALIFORNIA BOARDWALK&quot;, 93, 135);
+<span class="ln">1012</span>     const char *art[] = {
+<span class="ln">1013</span>         &quot;        o&quot;,
+<span class="ln">1014</span>         &quot;       /|\\&quot;,
+<span class="ln">1015</span>         &quot;      / | \\&quot;,
+<span class="ln">1016</span>         &quot;     /  |  \\&quot;,
+<span class="ln">1017</span>         &quot;    ====&gt;=&quot;,
+<span class="ln">1018</span>     };
+<span class="ln">1019</span>     for (int i = 0; i &lt; 5; ++i)
+<span class="ln">1020</span>         drawCentered(8 + i, art[i], 220, 165);
+<span class="ln">1021</span>     drawCentered(15, &quot;Late-90s concrete, palm shade, and a 90-second run.&quot;, 250, 125);
+<span class="ln">1022</span>     drawCentered(17, &quot;Land tricks clean to bank combos. Bail and you lose them.&quot;, 250, 125);
+<span class="ln">1023</span>     drawCentered(19, &quot;Chain flips, spins and grabs -- catch rails for grinds.&quot;, 250, 125);
+<span class="ln">1024</span>     if (static_cast&lt;int&gt;(g_animTime * 2) % 2 == 0)
+<span class="ln">1025</span>         drawCentered(21, &quot;PRESS ENTER TO DROP IN&quot;, 220, 203);
+<span class="ln">1026</span>     drawCentered(g_scrH - 2, &quot;A/D move  W pump  S brake  SPACE ollie  J/K/L tricks  G grab  Q/E spin  P pause  R restart&quot;,
+<span class="ln">1027</span>                  250, 16);
+<span class="ln">1028</span> }
+<span class="ln">1029</span> 
+<span class="ln">1030</span> static void renderGameOver() {
+<span class="ln">1031</span>     for (int y = 0; y &lt; g_scrH; ++y)
+<span class="ln">1032</span>         for (int x = 0; x &lt; g_scrW; ++x) setCell(x, y, &#x27; &#x27;, 250, 16);
+<span class="ln">1033</span>     drawCentered(6, &quot;TIME&#x27;S UP!&quot;, 220, 16);
+<span class="ln">1034</span>     drawCentered(9, &quot;FINAL SCORE: &quot; + padScore(g_score, 6), 93, 16);
+<span class="ln">1035</span>     drawCentered(11, &quot;BEST: &quot; + padScore(g_bestScore, 6), 250, 16);
+<span class="ln">1036</span>     std::ostringstream stats;
+<span class="ln">1037</span>     stats &lt;&lt; &quot;Tricks landed: &quot; &lt;&lt; g_tricksLanded &lt;&lt; &quot;     Bails: &quot; &lt;&lt; g_bailCount;
+<span class="ln">1038</span>     drawCentered(13, stats.str(), 250, 16);
+<span class="ln">1039</span>     if (g_score &gt;= g_bestScore &amp;&amp; g_score &gt; 0)
+<span class="ln">1040</span>         drawCentered(15, &quot;NEW BEST!  The boardwalk remembers.&quot;, 196, 16);
+<span class="ln">1041</span>     if (static_cast&lt;int&gt;(g_animTime * 2) % 2 == 0)
+<span class="ln">1042</span>         drawCentered(18, &quot;PRESS ENTER OR R TO SKATE AGAIN&quot;, 220, 16);
+<span class="ln">1043</span>     drawCentered(20, &quot;Esc to quit&quot;, 90, 16);
+<span class="ln">1044</span> }
+<span class="ln">1045</span> 
+<span class="ln">1046</span> static void renderPauseOverlay() {
+<span class="ln">1047</span>     drawCentered(g_scrH / 2 - 1, &quot; PAUSED &quot;, 16, 220);
+<span class="ln">1048</span>     drawCentered(g_scrH / 2 + 1, &quot;P: resume    R: restart    Ctrl+C: quit&quot;, 250, 16);
+<span class="ln">1049</span> }
+<span class="ln">1050</span> 
+<span class="ln">1051</span> static void render() {
+<span class="ln">1052</span>     g_buf.assign(static_cast&lt;size_t&gt;(g_scrH), std::vector&lt;Cell&gt;(static_cast&lt;size_t&gt;(g_scrW)));
+<span class="ln">1053</span> 
+<span class="ln">1054</span>     if (g_state == GameState::Title) {
+<span class="ln">1055</span>         renderTitle();
+<span class="ln">1056</span>         flushScreen();
+<span class="ln">1057</span>         return;
+<span class="ln">1058</span>     }
+<span class="ln">1059</span>     if (g_state == GameState::GameOver) {
+<span class="ln">1060</span>         renderGameOver();
+<span class="ln">1061</span>         flushScreen();
+<span class="ln">1062</span>         return;
 <span class="ln">1063</span>     }
-<span class="ln">1064</span>     return std::string(); // unreachable: every which value returns above
-<span class="ln">1065</span> }
-<span class="ln">1066</span> 
-<span class="ln">1067</span> std::string flushBuffer(const Buffer &amp;buf) {
-<span class="ln">1068</span>     std::string out;
-<span class="ln">1069</span>     for (const auto &amp;row : buf) {
-<span class="ln">1070</span>         int curFg = -1, curBg = -2;
-<span class="ln">1071</span>         bool curBold = false;
-<span class="ln">1072</span>         for (const Cell &amp;c : row) {
-<span class="ln">1073</span>             if (c.fg != curFg) { out += fgCode(c.fg); curFg = c.fg; }
-<span class="ln">1074</span>             if (c.bg != curBg) { out += (c.bg &lt; 0 ? std::string(&quot;\x1b[49m&quot;) : bgCode(c.bg)); curBg = c.bg; }
-<span class="ln">1075</span>             if (c.bold != curBold) { out += c.bold ? std::string(&quot;\x1b[1m&quot;) : std::string(&quot;\x1b[22m&quot;); curBold = c.bold; }
-<span class="ln">1076</span>             out += c.ch;
-<span class="ln">1077</span>         }
-<span class="ln">1078</span>         out += &quot;\x1b[0m\n&quot;;
-<span class="ln">1079</span>     }
-<span class="ln">1080</span>     return out;
-<span class="ln">1081</span> }
-<span class="ln">1082</span> 
-<span class="ln">1083</span> std::string renderWorld(const Game &amp;g, int W, int H) {
-<span class="ln">1084</span>     Renderer r(g, W, H);
-<span class="ln">1085</span>     Buffer buf(static_cast&lt;std::size_t&gt;(r.rows), std::vector&lt;Cell&gt;(static_cast&lt;std::size_t&gt;(W)));
-<span class="ln">1086</span>     drawBackground(r, buf);
-<span class="ln">1087</span>     drawGround(r, buf);
-<span class="ln">1088</span>     drawRails(r, buf);
-<span class="ln">1089</span>     drawProps(r, buf);
-<span class="ln">1090</span>     drawNpcs(r, buf);
-<span class="ln">1091</span>     drawPlayer(r, buf);
-<span class="ln">1092</span>     drawFx(r, buf);
-<span class="ln">1093</span>     if (g.state == GameState::kPaused) {
-<span class="ln">1094</span>         drawText(buf, (W - 26) / 2, r.rows / 2 - 1, &quot;  == PAUSED ==  &quot;, 97, 41, true);
-<span class="ln">1095</span>         drawText(buf, (W - 30) / 2, r.rows / 2, &quot;  P: resume   R: restart   Q: quit  &quot;, 37, 41);
-<span class="ln">1096</span>     }
-<span class="ln">1097</span>     std::string out = fgCode(97) + padRight(hudLine(g, 0, W), W) + &quot;\x1b[0m\n&quot;;
-<span class="ln">1098</span>     out += fgCode(93) + padRight(hudLine(g, 1, W), W) + &quot;\x1b[0m\n&quot;;
-<span class="ln">1099</span>     out += fgCode(37) + padRight(hudLine(g, 2, W), W) + &quot;\x1b[0m\n&quot;;
-<span class="ln">1100</span>     out += flushBuffer(buf);
-<span class="ln">1101</span>     out += (g.bannerTimer &gt; 0.0 ? fgCode(g.bannerFg) : fgCode(90)) +
-<span class="ln">1102</span>            padRight(hudLine(g, 3, W), W) + &quot;\x1b[0m\n&quot;;
-<span class="ln">1103</span>     out += fgCode(90) + padRight(hudLine(g, 4, W), W) + &quot;\x1b[0m\n&quot;;
-<span class="ln">1104</span>     return out;
-<span class="ln">1105</span> }
-<span class="ln">1106</span> 
-<span class="ln">1107</span> std::string renderTitle(const Game &amp;g, int W, int H) {
-<span class="ln">1108</span>     std::string out;
-<span class="ln">1109</span>     const char *art[] = {
-<span class="ln">1110</span>         &quot;        ^&quot;,
-<span class="ln">1111</span>         &quot;        O\\&quot;,
-<span class="ln">1112</span>         &quot;       /|*&quot;,
-<span class="ln">1113</span>         &quot;      / \\&quot;,
-<span class="ln">1114</span>         &quot;     ====&quot;,
-<span class="ln">1115</span>         &quot;     .  .&quot;,
-<span class="ln">1116</span>     };
-<span class="ln">1117</span>     struct RowText { int row; std::string text; int fg; bool bold; };
-<span class="ln">1118</span>     const RowText texts[] = {
-<span class="ln">1119</span>         {12, &quot;GOLDEN STATE SKATEPARK&quot;, 93, true},
-<span class="ln">1120</span>         {13, &quot;*  1997  *  VENICE BOARDWALK  *  EST. 1997  *&quot;, 97, false},
-<span class="ln">1121</span>         {15, &quot;Push, ollie, grind and land it -- chain tricks into&quot;, 37, false},
-<span class="ln">1122</span>         {16, &quot;combos. Bail on a bad landing and you lose it all.&quot;, 37, false},
-<span class="ln">1123</span>         {18, &quot;LEFT/RIGHT or A/D   push   |   UP/W/SPACE   ollie&quot;, 96, false},
-<span class="ln">1124</span>         {19, &quot;DOWN/S   grind on a rail   |   J kickflip   K heelflip&quot;, 96, false},
-<span class="ln">1125</span>         {20, &quot;L   360 shove-it   |   I melon grab   O indy grab&quot;, 96, false},
-<span class="ln">1126</span>         {21, &quot;P   pause   |   R   restart   |   Q   quit&quot;, 96, false},
-<span class="ln">1127</span>         {23, &quot;Press ENTER or SPACE to drop in&quot;, 93, true},
-<span class="ln">1128</span>         {24, &quot;BEST SCORE: &quot; + sixDigits(g.best), 90, false},
-<span class="ln">1129</span>     };
-<span class="ln">1130</span>     for (int row = 0; row &lt; H; ++row) {
-<span class="ln">1131</span>         const double f = H &gt; 1 ? static_cast&lt;double&gt;(row) / (H - 1) : 0.0;
-<span class="ln">1132</span>         const int bg = f &lt; 0.4 ? 44 : (f &lt; 0.6 ? 45 : (f &lt; 0.8 ? 43 : 41));
-<span class="ln">1133</span>         std::string line(W, &#x27; &#x27;);
-<span class="ln">1134</span>         if (row &gt;= 4 &amp;&amp; row &lt; 4 + 6 &amp;&amp; W &gt; 30) {
-<span class="ln">1135</span>             const std::string &amp;a = art[row - 4];
-<span class="ln">1136</span>             const int start = (W - 12) / 2;
-<span class="ln">1137</span>             for (std::size_t i = 0; i &lt; a.size() &amp;&amp; start + static_cast&lt;int&gt;(i) &lt; W; ++i)
-<span class="ln">1138</span>                 line[static_cast&lt;std::size_t&gt;(start + static_cast&lt;int&gt;(i))] = a[i];
-<span class="ln">1139</span>         }
-<span class="ln">1140</span>         out += bgCode(bg);
-<span class="ln">1141</span>         bool wrote = false;
-<span class="ln">1142</span>         for (const RowText &amp;rt : texts) {
-<span class="ln">1143</span>             if (rt.row != row) continue;
-<span class="ln">1144</span>             out += fgCode(rt.fg);
-<span class="ln">1145</span>             if (rt.bold) out += &quot;\x1b[1m&quot;;
-<span class="ln">1146</span>             out += padRight(centered(rt.text, W), W);
-<span class="ln">1147</span>             if (rt.bold) out += &quot;\x1b[22m&quot;;
-<span class="ln">1148</span>             wrote = true;
-<span class="ln">1149</span>             break;
-<span class="ln">1150</span>         }
-<span class="ln">1151</span>         if (!wrote) out += line;
-<span class="ln">1152</span>         out += &quot;\x1b[0m\n&quot;;
-<span class="ln">1153</span>     }
-<span class="ln">1154</span>     return out;
-<span class="ln">1155</span> }
-<span class="ln">1156</span> 
-<span class="ln">1157</span> std::string renderGameOver(const Game &amp;g, int W, int H) {
-<span class="ln">1158</span>     std::string out;
-<span class="ln">1159</span>     struct RowText { int row; std::string text; int fg; bool bold; };
-<span class="ln">1160</span>     const RowText texts[] = {
-<span class="ln">1161</span>         {H / 2 - 4, &quot;WIPEOUT!&quot;, 91, true},
-<span class="ln">1162</span>         {H / 2 - 2, &quot;Three bails -- the park claims another legend.&quot;, 97, false},
-<span class="ln">1163</span>         {H / 2, &quot;FINAL SCORE: &quot; + sixDigits(g.score), 93, false},
-<span class="ln">1164</span>         {H / 2 + 1, &quot;BEST SCORE: &quot; + sixDigits(g.best), 90, false},
-<span class="ln">1165</span>         {H / 2 + 4, &quot;Press ENTER or R for a new run&quot;, 97, true},
-<span class="ln">1166</span>     };
-<span class="ln">1167</span>     for (int row = 0; row &lt; H; ++row) {
-<span class="ln">1168</span>         const int bg = row &lt; H / 2 ? 41 : 100;
-<span class="ln">1169</span>         out += bgCode(bg);
-<span class="ln">1170</span>         bool wrote = false;
-<span class="ln">1171</span>         for (const RowText &amp;rt : texts) {
-<span class="ln">1172</span>             if (rt.row != row) continue;
-<span class="ln">1173</span>             out += fgCode(rt.fg);
-<span class="ln">1174</span>             if (rt.bold) out += &quot;\x1b[1m&quot;;
-<span class="ln">1175</span>             out += padRight(centered(rt.text, W), W);
-<span class="ln">1176</span>             if (rt.bold) out += &quot;\x1b[22m&quot;;
-<span class="ln">1177</span>             wrote = true;
-<span class="ln">1178</span>             break;
-<span class="ln">1179</span>         }
-<span class="ln">1180</span>         if (!wrote) out += std::string(static_cast&lt;std::size_t&gt;(W), &#x27; &#x27;);
-<span class="ln">1181</span>         out += &quot;\x1b[0m\n&quot;;
-<span class="ln">1182</span>     }
-<span class="ln">1183</span>     return out;
-<span class="ln">1184</span> }
-<span class="ln">1185</span> 
-<span class="ln">1186</span> std::string renderScreen(const Game &amp;g, int W, int H) {
-<span class="ln">1187</span>     if (W &lt; 40) W = 40;
-<span class="ln">1188</span>     if (H &lt; 24) H = 24;
-<span class="ln">1189</span>     if (g.state == GameState::kTitle) return renderTitle(g, W, H);
-<span class="ln">1190</span>     if (g.state == GameState::kGameOver) return renderGameOver(g, W, H);
-<span class="ln">1191</span>     return renderWorld(g, W, H);
-<span class="ln">1192</span> }
-<span class="ln">1193</span> 
-<span class="ln">1194</span> // ---------------------------------------------------------------------------
-<span class="ln">1195</span> // 7. INTERACTIVE TERMINAL HANDLING (POSIX only; demo/selftest need none)
-<span class="ln">1196</span> // ---------------------------------------------------------------------------
-<span class="ln">1197</span> 
-<span class="ln">1198</span> struct TermiosGuard {
-<span class="ln">1199</span> #ifdef SKATE_POSIX
-<span class="ln">1200</span>     struct termios saved{};
-<span class="ln">1201</span>     bool active = false;
-<span class="ln">1202</span>     TermiosGuard() {
-<span class="ln">1203</span>         if (!isatty(STDIN_FILENO)) return;
-<span class="ln">1204</span>         if (tcgetattr(STDIN_FILENO, &amp;saved) != 0) return;
-<span class="ln">1205</span>         struct termios raw = saved;
-<span class="ln">1206</span>         raw.c_lflag &amp;= static_cast&lt;tcflag_t&gt;(~(ICANON | ECHO | ISIG));
-<span class="ln">1207</span>         raw.c_iflag &amp;= static_cast&lt;tcflag_t&gt;(~(IXON | ICRNL));
-<span class="ln">1208</span>         raw.c_cc[VMIN] = 0;
-<span class="ln">1209</span>         raw.c_cc[VTIME] = 0;
-<span class="ln">1210</span>         if (tcsetattr(STDIN_FILENO, TCSANOW, &amp;raw) == 0) active = true;
-<span class="ln">1211</span>     }
-<span class="ln">1212</span>     ~TermiosGuard() {
-<span class="ln">1213</span>         if (active) tcsetattr(STDIN_FILENO, TCSANOW, &amp;saved);
-<span class="ln">1214</span>     }
-<span class="ln">1215</span> #endif
-<span class="ln">1216</span> };
-<span class="ln">1217</span> 
-<span class="ln">1218</span> void getTerminalSize(int &amp;w, int &amp;h) {
-<span class="ln">1219</span>     w = 100;
-<span class="ln">1220</span>     h = 36;
-<span class="ln">1221</span> #ifdef SKATE_POSIX
-<span class="ln">1222</span>     struct winsize ws{};
-<span class="ln">1223</span>     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &amp;ws) == 0 &amp;&amp; ws.ws_col &gt; 0 &amp;&amp; ws.ws_row &gt; 0) {
-<span class="ln">1224</span>         w = ws.ws_col;
-<span class="ln">1225</span>         h = ws.ws_row;
-<span class="ln">1226</span>     }
-<span class="ln">1227</span> #endif
-<span class="ln">1228</span> }
-<span class="ln">1229</span> 
-<span class="ln">1230</span> // Decode one keypress (already read from the terminal) into `cur`.
-<span class="ln">1231</span> // Direction keys are sticky for a short window (see runInteractive) because
-<span class="ln">1232</span> // terminals have no key-release events; action keys are one-shot edges.
-<span class="ln">1233</span> void decodeKey(const std::string &amp;bytes, Input &amp;cur, double &amp;holdLeft, double &amp;holdRight, double &amp;holdDown) {
-<span class="ln">1234</span>     if (bytes.empty()) return;
-<span class="ln">1235</span>     const unsigned char c0 = static_cast&lt;unsigned char&gt;(bytes[0]);
-<span class="ln">1236</span>     if (c0 == 3) { cur.quit = true; return; } // Ctrl+C
-<span class="ln">1237</span>     if (c0 == 27) {                            // ESC or escape sequence
-<span class="ln">1238</span>         if (bytes.size() &gt;= 3 &amp;&amp; bytes[1] == &#x27;[&#x27;) {
-<span class="ln">1239</span>             switch (bytes[2]) {
-<span class="ln">1240</span>                 case &#x27;D&#x27;: holdLeft = 0.18; break;
-<span class="ln">1241</span>                 case &#x27;C&#x27;: holdRight = 0.18; break;
-<span class="ln">1242</span>                 case &#x27;A&#x27;: cur.up = true; break;
-<span class="ln">1243</span>                 case &#x27;B&#x27;: holdDown = 0.18; break;
-<span class="ln">1244</span>                 default: break;
-<span class="ln">1245</span>             }
-<span class="ln">1246</span>         } else if (bytes.size() &gt;= 3 &amp;&amp; bytes[1] == &#x27;O&#x27;) {
-<span class="ln">1247</span>             switch (bytes[2]) {
-<span class="ln">1248</span>                 case &#x27;D&#x27;: holdLeft = 0.18; break;
-<span class="ln">1249</span>                 case &#x27;C&#x27;: holdRight = 0.18; break;
-<span class="ln">1250</span>                 case &#x27;A&#x27;: cur.up = true; break;
-<span class="ln">1251</span>                 case &#x27;B&#x27;: holdDown = 0.18; break;
-<span class="ln">1252</span>                 default: break;
-<span class="ln">1253</span>             }
-<span class="ln">1254</span>         } else {
-<span class="ln">1255</span>             cur.pause = true; // bare ESC = pause
-<span class="ln">1256</span>         }
-<span class="ln">1257</span>         return;
-<span class="ln">1258</span>     }
-<span class="ln">1259</span>     switch (c0) {
-<span class="ln">1260</span>         case &#x27;a&#x27;: case &#x27;A&#x27;: holdLeft = 0.18; break;
-<span class="ln">1261</span>         case &#x27;d&#x27;: case &#x27;D&#x27;: holdRight = 0.18; break;
-<span class="ln">1262</span>         case &#x27;w&#x27;: case &#x27;W&#x27;: case &#x27; &#x27;: cur.up = true; break;
-<span class="ln">1263</span>         case &#x27;s&#x27;: case &#x27;S&#x27;: holdDown = 0.18; break;
-<span class="ln">1264</span>         case &#x27;j&#x27;: case &#x27;J&#x27;: case &#x27;z&#x27;: case &#x27;Z&#x27;: cur.kickflip = true; break;
-<span class="ln">1265</span>         case &#x27;k&#x27;: case &#x27;K&#x27;: case &#x27;x&#x27;: case &#x27;X&#x27;: cur.heelflip = true; break;
-<span class="ln">1266</span>         case &#x27;l&#x27;: case &#x27;L&#x27;: case &#x27;c&#x27;: case &#x27;C&#x27;: cur.shoveit = true; break;
-<span class="ln">1267</span>         case &#x27;i&#x27;: case &#x27;I&#x27;: cur.melon = true; break;
-<span class="ln">1268</span>         case &#x27;o&#x27;: case &#x27;O&#x27;: cur.indy = true; break;
-<span class="ln">1269</span>         case &#x27;p&#x27;: case &#x27;P&#x27;: cur.pause = true; break;
-<span class="ln">1270</span>         case &#x27;r&#x27;: case &#x27;R&#x27;: cur.restart = true; break;
-<span class="ln">1271</span>         case &#x27;q&#x27;: case &#x27;Q&#x27;: cur.quit = true; break;
-<span class="ln">1272</span>         case &#x27;\r&#x27;: case &#x27;\n&#x27;: cur.start = true; break;
-<span class="ln">1273</span>         default: break;
-<span class="ln">1274</span>     }
-<span class="ln">1275</span> }
-<span class="ln">1276</span> 
-<span class="ln">1277</span> void pollInput(Input &amp;cur, double &amp;holdLeft, double &amp;holdRight, double &amp;holdDown) {
-<span class="ln">1278</span> #ifndef SKATE_POSIX
-<span class="ln">1279</span>     (void)cur; (void)holdLeft; (void)holdRight; (void)holdDown;
-<span class="ln">1280</span> #else
-<span class="ln">1281</span>     char buf[64];
-<span class="ln">1282</span>     const ssize_t n = read(STDIN_FILENO, buf, sizeof(buf));
-<span class="ln">1283</span>     if (n &lt;= 0) return;
-<span class="ln">1284</span>     std::string bytes(buf, static_cast&lt;std::size_t&gt;(n));
-<span class="ln">1285</span>     // Decode escape sequences first, then single keys.
-<span class="ln">1286</span>     for (std::size_t i = 0; i &lt; bytes.size();) {
-<span class="ln">1287</span>         if (static_cast&lt;unsigned char&gt;(bytes[i]) == 27 &amp;&amp; i + 2 &lt; bytes.size() &amp;&amp;
-<span class="ln">1288</span>             (bytes[i + 1] == &#x27;[&#x27; || bytes[i + 1] == &#x27;O&#x27;)) {
-<span class="ln">1289</span>             decodeKey(bytes.substr(i, 3), cur, holdLeft, holdRight, holdDown);
-<span class="ln">1290</span>             i += 3;
-<span class="ln">1291</span>         } else {
-<span class="ln">1292</span>             decodeKey(bytes.substr(i, 1), cur, holdLeft, holdRight, holdDown);
-<span class="ln">1293</span>             ++i;
-<span class="ln">1294</span>         }
-<span class="ln">1295</span>     }
-<span class="ln">1296</span> #endif
-<span class="ln">1297</span> }
-<span class="ln">1298</span> 
-<span class="ln">1299</span> void runInteractive() {
-<span class="ln">1300</span>     TermiosGuard term;
-<span class="ln">1301</span>     std::cout &lt;&lt; &quot;\x1b[?1049h\x1b[?25l\x1b[H&quot;; // alt screen, hide cursor
-<span class="ln">1302</span>     Game game;
-<span class="ln">1303</span>     double holdLeft = 0.0, holdRight = 0.0, holdDown = 0.0;
-<span class="ln">1304</span>     double accumulator = 0.0;
-<span class="ln">1305</span>     constexpr double kDt = 1.0 / 60.0;
-<span class="ln">1306</span>     auto last = std::chrono::steady_clock::now();
-<span class="ln">1307</span>     while (!game.quitRequested) {
-<span class="ln">1308</span>         int w, h;
-<span class="ln">1309</span>         getTerminalSize(w, h);
-<span class="ln">1310</span>         game.viewW = static_cast&lt;double&gt;(w) * kSX;
-<span class="ln">1311</span>         game.viewH = static_cast&lt;double&gt;(std::max(20, h - 5)) * kSY;
-<span class="ln">1312</span> 
-<span class="ln">1313</span>         Input cur;
-<span class="ln">1314</span>         pollInput(cur, holdLeft, holdRight, holdDown);
-<span class="ln">1315</span>         holdLeft = std::max(0.0, holdLeft - kDt);
-<span class="ln">1316</span>         holdRight = std::max(0.0, holdRight - kDt);
-<span class="ln">1317</span>         holdDown = std::max(0.0, holdDown - kDt);
-<span class="ln">1318</span>         cur.left = holdLeft &gt; 0.0;
-<span class="ln">1319</span>         cur.right = holdRight &gt; 0.0;
-<span class="ln">1320</span>         cur.down = holdDown &gt; 0.0;
-<span class="ln">1321</span> 
-<span class="ln">1322</span>         const auto now = std::chrono::steady_clock::now();
-<span class="ln">1323</span>         double frame = std::chrono::duration&lt;double&gt;(now - last).count();
-<span class="ln">1324</span>         last = now;
-<span class="ln">1325</span>         frame = clampd(frame, 0.0, 0.1);
-<span class="ln">1326</span>         accumulator += frame;
-<span class="ln">1327</span>         int steps = 0;
-<span class="ln">1328</span>         while (accumulator &gt;= kDt &amp;&amp; steps &lt; 4) {
-<span class="ln">1329</span>             game.update(kDt, cur);
-<span class="ln">1330</span>             accumulator -= kDt;
-<span class="ln">1331</span>             ++steps;
-<span class="ln">1332</span>         }
-<span class="ln">1333</span>         std::cout &lt;&lt; &quot;\x1b[H&quot; &lt;&lt; renderScreen(game, w, h) &lt;&lt; &quot;\x1b[J&quot; &lt;&lt; std::flush;
-<span class="ln">1334</span>         const auto elapsed = std::chrono::duration&lt;double&gt;(std::chrono::steady_clock::now() - last).count();
-<span class="ln">1335</span>         if (elapsed &lt; kDt) std::this_thread::sleep_for(std::chrono::duration&lt;double&gt;(kDt - elapsed));
-<span class="ln">1336</span>     }
-<span class="ln">1337</span>     std::cout &lt;&lt; &quot;\x1b[?25h\x1b[?1049l&quot; &lt;&lt; std::flush; // show cursor, restore screen
-<span class="ln">1338</span> }
-<span class="ln">1339</span> 
-<span class="ln">1340</span> // ---------------------------------------------------------------------------
-<span class="ln">1341</span> // 8. SELFTEST &amp; DEMO (headless, deterministic)
-<span class="ln">1342</span> // ---------------------------------------------------------------------------
-<span class="ln">1343</span> 
-<span class="ln">1344</span> Input makeInput(bool left = false, bool right = false, bool up = false, bool down = false) {
-<span class="ln">1345</span>     Input in;
-<span class="ln">1346</span>     in.left = left;
-<span class="ln">1347</span>     in.right = right;
-<span class="ln">1348</span>     in.up = up;
-<span class="ln">1349</span>     in.down = down;
-<span class="ln">1350</span>     return in;
-<span class="ln">1351</span> }
-<span class="ln">1352</span> 
-<span class="ln">1353</span> void step(Game &amp;g, const Input &amp;in, double seconds) {
-<span class="ln">1354</span>     const double dt = 1.0 / 60.0;
-<span class="ln">1355</span>     for (double t = 0.0; t &lt; seconds; t += dt) g.update(dt, in);
-<span class="ln">1356</span> }
-<span class="ln">1357</span> 
-<span class="ln">1358</span> int runSelfTest() {
-<span class="ln">1359</span>     int failures = 0;
-<span class="ln">1360</span>     auto check = [&amp;](const char *name, bool ok) {
-<span class="ln">1361</span>         std::cout &lt;&lt; (ok ? &quot;PASS&quot; : &quot;FAIL&quot;) &lt;&lt; &quot;: &quot; &lt;&lt; name &lt;&lt; &quot;\n&quot;;
-<span class="ln">1362</span>         if (!ok) ++failures;
-<span class="ln">1363</span>     };
-<span class="ln">1364</span> 
-<span class="ln">1365</span>     // 1. Pushing accelerates and moves the player (start on a clear stretch,
-<span class="ln">1366</span>     //    away from the pedestrian at x=320, so no NPC bail interrupts it).
-<span class="ln">1367</span>     {
-<span class="ln">1368</span>         Game g;
-<span class="ln">1369</span>         g.startRun();
-<span class="ln">1370</span>         g.player.x = 3800.0;
-<span class="ln">1371</span>         step(g, makeInput(false, true), 1.5);
-<span class="ln">1372</span>         check(&quot;push right accelerates&quot;, g.player.vx &gt; 200.0);
-<span class="ln">1373</span>         check(&quot;push right moves player&quot;, g.player.x &gt; 4100.0);
-<span class="ln">1374</span>     }
-<span class="ln">1375</span>     // 2. Ollie + kickflip lands clean and banks points.
-<span class="ln">1376</span>     {
-<span class="ln">1377</span>         Game g;
-<span class="ln">1378</span>         g.startRun();
-<span class="ln">1379</span>         step(g, makeInput(false, true), 0.5);
-<span class="ln">1380</span>         g.update(1.0 / 60.0, makeInput(false, true, true)); // ollie
-<span class="ln">1381</span>         step(g, makeInput(false, true), 0.25);              // crouch + launch
-<span class="ln">1382</span>         check(&quot;ollie leaves the ground&quot;, g.player.mode == PlayerMode::kAir);
-<span class="ln">1383</span>         Input flip = makeInput(false, true);
-<span class="ln">1384</span>         flip.kickflip = true;
-<span class="ln">1385</span>         g.update(1.0 / 60.0, flip);
-<span class="ln">1386</span>         step(g, makeInput(false, true), 3.0); // land
-<span class="ln">1387</span>         check(&quot;kickflip banks score&quot;, g.score &gt; 0);
-<span class="ln">1388</span>         std::cout &lt;&lt; &quot;  (score after ollie+kickflip: &quot; &lt;&lt; g.score &lt;&lt; &quot;)\n&quot;;
-<span class="ln">1389</span>     }
-<span class="ln">1390</span>     // 3. Grinding a rail accrues points, then ollie off.
-<span class="ln">1391</span>     {
-<span class="ln">1392</span>         Game g;
-<span class="ln">1393</span>         g.startRun();
-<span class="ln">1394</span>         g.player.x = 1000.0;
-<span class="ln">1395</span>         g.player.y = 110.0;
-<span class="ln">1396</span>         g.player.vy = -50.0;
-<span class="ln">1397</span>         g.player.vx = 320.0;
-<span class="ln">1398</span>         g.player.mode = PlayerMode::kAir;
-<span class="ln">1399</span>         g.update(1.0 / 60.0, makeInput(false, true, false, true)); // DOWN onto rail
-<span class="ln">1400</span>         check(&quot;grind entry locks onto rail&quot;, g.player.mode == PlayerMode::kGrind);
-<span class="ln">1401</span>         step(g, makeInput(false, true), 1.0);
-<span class="ln">1402</span>         check(&quot;grind accrues points&quot;, g.pendingGrindPoints &gt;= 100);
-<span class="ln">1403</span>         g.update(1.0 / 60.0, makeInput(false, true, true)); // ollie off
-<span class="ln">1404</span>         check(&quot;ollie exits grind&quot;, g.player.mode == PlayerMode::kAir);
-<span class="ln">1405</span>     }
-<span class="ln">1406</span>     // 4. Landing with an incomplete flip bails.
-<span class="ln">1407</span>     {
-<span class="ln">1408</span>         Game g;
-<span class="ln">1409</span>         g.startRun();
-<span class="ln">1410</span>         g.player.x = 1200.0;
-<span class="ln">1411</span>         g.player.y = groundHeight(1200.0) + 40.0;
-<span class="ln">1412</span>         g.player.vy = -100.0;
-<span class="ln">1413</span>         g.player.vx = 200.0;
-<span class="ln">1414</span>         g.player.mode = PlayerMode::kAir;
-<span class="ln">1415</span>         Input flip = makeInput(false, true);
-<span class="ln">1416</span>         flip.kickflip = true;
-<span class="ln">1417</span>         g.update(1.0 / 60.0, flip);
-<span class="ln">1418</span>         g.player.y = groundHeight(1200.0) + 3.0;
-<span class="ln">1419</span>         g.player.vy = -700.0;
-<span class="ln">1420</span>         g.update(1.0 / 60.0, makeInput(false, true));
-<span class="ln">1421</span>         check(&quot;incomplete flip bails&quot;, g.player.mode == PlayerMode::kBail);
-<span class="ln">1422</span>         check(&quot;bail is counted&quot;, g.bails == 1);
-<span class="ln">1423</span>     }
-<span class="ln">1424</span>     // 5. Landing while holding a grab bails.
-<span class="ln">1425</span>     {
-<span class="ln">1426</span>         Game g;
-<span class="ln">1427</span>         g.startRun();
-<span class="ln">1428</span>         g.player.x = 1200.0;
-<span class="ln">1429</span>         g.player.y = groundHeight(1200.0) + 40.0;
-<span class="ln">1430</span>         g.player.vy = -100.0;
-<span class="ln">1431</span>         g.player.vx = 200.0;
-<span class="ln">1432</span>         g.player.mode = PlayerMode::kAir;
-<span class="ln">1433</span>         Input grab = makeInput(false, true);
-<span class="ln">1434</span>         grab.melon = true;
-<span class="ln">1435</span>         g.update(1.0 / 60.0, grab);
-<span class="ln">1436</span>         g.player.y = groundHeight(1200.0) + 3.0;
-<span class="ln">1437</span>         g.player.vy = -700.0;
-<span class="ln">1438</span>         g.update(1.0 / 60.0, makeInput(false, true));
-<span class="ln">1439</span>         check(&quot;landing in a grab bails&quot;, g.player.mode == PlayerMode::kBail);
-<span class="ln">1440</span>     }
-<span class="ln">1441</span>     // 6. Running into an NPC at speed bails.
-<span class="ln">1442</span>     {
-<span class="ln">1443</span>         Game g;
-<span class="ln">1444</span>         g.startRun();
-<span class="ln">1445</span>         if (!g.npcs.empty()) {
-<span class="ln">1446</span>             g.player.x = g.npcs[0].x;
-<span class="ln">1447</span>             g.player.y = groundHeight(g.npcs[0].x);
-<span class="ln">1448</span>             g.player.vx = 420.0;
-<span class="ln">1449</span>             g.player.mode = PlayerMode::kGround;
-<span class="ln">1450</span>             g.update(1.0 / 60.0, makeInput());
-<span class="ln">1451</span>             check(&quot;hitting an NPC at speed bails&quot;, g.player.mode == PlayerMode::kBail);
-<span class="ln">1452</span>         } else {
-<span class="ln">1453</span>             check(&quot;NPCs exist&quot;, false);
-<span class="ln">1454</span>         }
-<span class="ln">1455</span>     }
-<span class="ln">1456</span>     // 7. Three bails end the run, and restart works.
-<span class="ln">1457</span>     {
-<span class="ln">1458</span>         Game g;
-<span class="ln">1459</span>         g.startRun();
-<span class="ln">1460</span>         for (int i = 0; i &lt; 3; ++i) {
-<span class="ln">1461</span>             g.player.x = 1200.0;
-<span class="ln">1462</span>             g.player.y = groundHeight(1200.0) + 40.0;
-<span class="ln">1463</span>             g.player.vy = -100.0;
-<span class="ln">1464</span>             g.player.vx = 200.0;
-<span class="ln">1465</span>             g.player.mode = PlayerMode::kAir;
-<span class="ln">1466</span>             Input flip = makeInput(false, true);
-<span class="ln">1467</span>             flip.kickflip = true;
-<span class="ln">1468</span>             g.update(1.0 / 60.0, flip);
-<span class="ln">1469</span>             g.player.y = groundHeight(1200.0) + 3.0;
-<span class="ln">1470</span>             g.player.vy = -700.0;
-<span class="ln">1471</span>             g.update(1.0 / 60.0, makeInput(false, true)); // bail
-<span class="ln">1472</span>             step(g, makeInput(), 1.5);                     // respawn / game over
-<span class="ln">1473</span>         }
-<span class="ln">1474</span>         check(&quot;three bails end the run&quot;, g.state == GameState::kGameOver);
-<span class="ln">1475</span>         Input start;
-<span class="ln">1476</span>         start.start = true;
-<span class="ln">1477</span>         g.update(1.0 / 60.0, start);
-<span class="ln">1478</span>         check(&quot;restart from game over&quot;, g.state == GameState::kPlaying &amp;&amp; g.bails == 0);
-<span class="ln">1479</span>     }
-<span class="ln">1480</span> 
-<span class="ln">1481</span>     std::cout &lt;&lt; (failures == 0 ? &quot;ALL SELFTESTS PASSED&quot; : &quot;SELFTESTS FAILED&quot;) &lt;&lt; &quot;\n&quot;;
-<span class="ln">1482</span>     return failures == 0 ? 0 : 1;
-<span class="ln">1483</span> }
-<span class="ln">1484</span> 
-<span class="ln">1485</span> Input demoInput(double t) {
-<span class="ln">1486</span>     Input in;
-<span class="ln">1487</span>     in.right = true;
-<span class="ln">1488</span>     auto pulse = [&amp;](double a, double b) { return t &gt;= a &amp;&amp; t &lt; b; };
-<span class="ln">1489</span>     if (pulse(2.0, 2.05)) in.up = true;         // ollie
-<span class="ln">1490</span>     if (pulse(2.3, 2.35)) in.kickflip = true;   // kickflip
-<span class="ln">1491</span>     if (pulse(4.0, 4.05)) in.up = true;         // (teleport showcase below)
-<span class="ln">1492</span>     if (pulse(4.08, 4.13)) in.down = true;       // grind the long rail
-<span class="ln">1493</span>     if (pulse(5.5, 5.55)) in.up = true;         // ollie off the rail
-<span class="ln">1494</span>     if (pulse(5.75, 5.8)) in.shoveit = true;    // 360 shove-it
-<span class="ln">1495</span>     return in;
-<span class="ln">1496</span> }
-<span class="ln">1497</span> 
-<span class="ln">1498</span> int runDemo(double seconds) {
-<span class="ln">1499</span>     Game g;
-<span class="ln">1500</span>     g.viewW = 100.0 * kSX;
-<span class="ln">1501</span>     g.viewH = 31.0 * kSY;
-<span class="ln">1502</span>     g.startRun();
-<span class="ln">1503</span>     const double dt = 1.0 / 60.0;
-<span class="ln">1504</span>     int frame = 0;
-<span class="ln">1505</span>     for (double t = 0.0; t &lt; seconds; t += dt, ++frame) {
-<span class="ln">1506</span>         // Scripted showcase: at t=4 place the skater above the long rail
-<span class="ln">1507</span>         // so the grind can be seen in a short demo.
-<span class="ln">1508</span>         if (frame == 240) {
-<span class="ln">1509</span>             g.player.x = 1000.0;
-<span class="ln">1510</span>             g.player.y = 110.0;
-<span class="ln">1511</span>             g.player.vy = -50.0;
-<span class="ln">1512</span>             g.player.vx = 320.0;
-<span class="ln">1513</span>             g.player.mode = PlayerMode::kAir;
-<span class="ln">1514</span>             g.player.activeTrick = -1;
-<span class="ln">1515</span>             g.player.grab = -1;
-<span class="ln">1516</span>         }
-<span class="ln">1517</span>         g.update(dt, demoInput(t));
-<span class="ln">1518</span>         if (frame % 12 == 0) {
-<span class="ln">1519</span>             std::cout &lt;&lt; &quot;\n===== demo frame &quot; &lt;&lt; frame &lt;&lt; &quot; (t=&quot; &lt;&lt; t &lt;&lt; &quot;s) =====\n&quot;;
-<span class="ln">1520</span>             std::cout &lt;&lt; renderScreen(g, 100, 36);
-<span class="ln">1521</span>         }
-<span class="ln">1522</span>     }
-<span class="ln">1523</span>     return 0;
-<span class="ln">1524</span> }
-<span class="ln">1525</span> 
-<span class="ln">1526</span> } // namespace
-<span class="ln">1527</span> 
-<span class="ln">1528</span> int main(int argc, char **argv) {
-<span class="ln">1529</span>     if (argc &gt; 1 &amp;&amp; std::string(argv[1]) == &quot;--help&quot;) {
-<span class="ln">1530</span>         std::cout &lt;&lt;
-<span class="ln">1531</span>             &quot;Golden State Skatepark &#x27;97\n&quot;
-<span class="ln">1532</span>             &quot;  ./skateboarding              interactive game\n&quot;
-<span class="ln">1533</span>             &quot;  ./skateboarding --demo [sec] scripted showcase (default 12s)\n&quot;
-<span class="ln">1534</span>             &quot;  ./skateboarding --selftest   headless physics/scoring tests\n&quot;
-<span class="ln">1535</span>             &quot;Build: g++ -std=c++17 -O2 -Wall -Wextra -o skateboarding skateboarding.cpp\n&quot;;
-<span class="ln">1536</span>         return 0;
-<span class="ln">1537</span>     }
-<span class="ln">1538</span>     if (argc &gt; 1 &amp;&amp; std::string(argv[1]) == &quot;--selftest&quot;) return runSelfTest();
-<span class="ln">1539</span>     if (argc &gt; 1 &amp;&amp; std::string(argv[1]) == &quot;--demo&quot;) {
-<span class="ln">1540</span>         double seconds = 12.0;
-<span class="ln">1541</span>         if (argc &gt; 2) seconds = std::atof(argv[2]);
-<span class="ln">1542</span>         return runDemo(std::max(1.0, seconds));
-<span class="ln">1543</span>     }
-<span class="ln">1544</span>     runInteractive();
-<span class="ln">1545</span>     return 0;
-<span class="ln">1546</span> }
-<span class="ln">1547</span> 
-<span class="ln">1548</span> // ============================================================================
-<span class="ln">1549</span> // KNOWN LIMITATIONS &amp; NEXT IMPROVEMENTS
-<span class="ln">1550</span> //   * Terminal rendering: the world is ASCII art, so slopes are staircases
-<span class="ln">1551</span> //     and the skater is a handful of glyphs. A pixel renderer (SDL2 / OpenGL)
-<span class="ln">1552</span> //     would allow smooth ramps, a quarter-pipe curve, and real animation.
-<span class="ln">1553</span> //   * Single-file, single-threaded, 60 Hz fixed-step physics with no
-<span class="ln">1554</span> //     interpolation; input is press-based (terminals have no key-release),
-<span class="ln">1555</span> //     so pushing uses a short sticky window instead of true held keys.
-<span class="ln">1556</span> //   * No audio. A tiny beeper (kick / land / bail) or generated WAV loop
-<span class="ln">1557</span> //     would add a lot of 90s arcade feel without external assets.
-<span class="ln">1558</span> //   * Ramps are piecewise-linear; there are no vert walls, banks with
-<span class="ln">1559</span> //     momentum, or a bowl. Rails are straight segments only.
-<span class="ln">1560</span> //   * NPCs are scenery with a bump/bail rule, not AI -- they walk fixed
-<span class="ln">1561</span> //     ranges and never react beyond pausing after a bump.
-<span class="ln">1562</span> //   * Scoring is flat per-trick with a chain multiplier; no style meter,
-<span class="ln">1563</span> //     manual (nose/tail) system, or trick-linking bonuses like THPS.
-<span class="ln">1564</span> //   * Best score lives only in memory; persisting it to a file, adding
-<span class="ln">1565</span> //     gamepad support, and a proper level editor would be next steps.
-<span class="ln">1566</span> // ============================================================================</pre>
+<span class="ln">1064</span>     renderBackground();
+<span class="ln">1065</span>     renderGround();
+<span class="ln">1066</span>     renderDecorations();
+<span class="ln">1067</span>     renderRails();
+<span class="ln">1068</span>     renderNpcs();
+<span class="ln">1069</span>     renderPlayer();
+<span class="ln">1070</span>     renderHud();
+<span class="ln">1071</span>     if (g_state == GameState::Paused) renderPauseOverlay();
+<span class="ln">1072</span>     flushScreen();
+<span class="ln">1073</span> }
+<span class="ln">1074</span> 
+<span class="ln">1075</span> static void handleMenuInput() {
+<span class="ln">1076</span>     if (wasPressed(Key::Enter) || wasPressed(Key::Space)) startGame();
+<span class="ln">1077</span>     else if (wasPressed(Key::Escape)) g_quitRequested = true;
+<span class="ln">1078</span> }
+<span class="ln">1079</span> 
+<span class="ln">1080</span> // ---------------------------------------------------------------------------
+<span class="ln">1081</span> // Main loop
+<span class="ln">1082</span> // ---------------------------------------------------------------------------
+<span class="ln">1083</span> int main() {
+<span class="ln">1084</span>     TerminalGuard terminal;
+<span class="ln">1085</span>     initWorld();
+<span class="ln">1086</span>     getTerminalSize(g_scrW, g_scrH);
+<span class="ln">1087</span> 
+<span class="ln">1088</span>     auto lastFrame = std::chrono::steady_clock::now();
+<span class="ln">1089</span>     while (!g_quitRequested) {
+<span class="ln">1090</span>         getTerminalSize(g_scrW, g_scrH);
+<span class="ln">1091</span>         pollInput();
+<span class="ln">1092</span>         expireHeldKeys();
+<span class="ln">1093</span> 
+<span class="ln">1094</span>         auto frameStart = std::chrono::steady_clock::now();
+<span class="ln">1095</span>         float dt = std::chrono::duration&lt;float&gt;(frameStart - lastFrame).count();
+<span class="ln">1096</span>         lastFrame = frameStart;
+<span class="ln">1097</span>         dt = clampf(dt, 0.001f, 0.05f);
+<span class="ln">1098</span>         g_animTime += dt;
+<span class="ln">1099</span> 
+<span class="ln">1100</span>         if (g_scrW &lt; 72 || g_scrH &lt; 24) {
+<span class="ln">1101</span>             g_buf.assign(static_cast&lt;size_t&gt;(g_scrH),
+<span class="ln">1102</span>                          std::vector&lt;Cell&gt;(static_cast&lt;size_t&gt;(g_scrW)));
+<span class="ln">1103</span>             for (auto &amp;row : g_buf)
+<span class="ln">1104</span>                 for (auto &amp;c : row) c = {&#x27; &#x27;, 250, 16};
+<span class="ln">1105</span>             drawCentered(g_scrH / 2, &quot;Terminal too small -- please resize to at least 72x24.&quot;,
+<span class="ln">1106</span>                          220, 16);
+<span class="ln">1107</span>             flushScreen();
+<span class="ln">1108</span>             g_pressed.clear();
+<span class="ln">1109</span>             std::this_thread::sleep_for(std::chrono::milliseconds(50));
+<span class="ln">1110</span>             continue;
+<span class="ln">1111</span>         }
+<span class="ln">1112</span> 
+<span class="ln">1113</span>         switch (g_state) {
+<span class="ln">1114</span>             case GameState::Title:
+<span class="ln">1115</span>             case GameState::GameOver:
+<span class="ln">1116</span>                 handleMenuInput();
+<span class="ln">1117</span>                 break;
+<span class="ln">1118</span>             case GameState::Playing:
+<span class="ln">1119</span>                 if (wasPressed(Key::P) || wasPressed(Key::Escape))
+<span class="ln">1120</span>                     g_state = GameState::Paused;
+<span class="ln">1121</span>                 else if (wasPressed(Key::R))
+<span class="ln">1122</span>                     startGame();
+<span class="ln">1123</span>                 break;
+<span class="ln">1124</span>             case GameState::Paused:
+<span class="ln">1125</span>                 if (wasPressed(Key::P) || wasPressed(Key::Escape))
+<span class="ln">1126</span>                     g_state = GameState::Playing;
+<span class="ln">1127</span>                 else if (wasPressed(Key::R))
+<span class="ln">1128</span>                     startGame();
+<span class="ln">1129</span>                 break;
+<span class="ln">1130</span>         }
+<span class="ln">1131</span> 
+<span class="ln">1132</span>         if (!g_quitRequested) updateGame(dt);
+<span class="ln">1133</span>         render();
+<span class="ln">1134</span>         g_pressed.clear();
+<span class="ln">1135</span> 
+<span class="ln">1136</span>         // Cap at ~60 fps.
+<span class="ln">1137</span>         auto elapsed = std::chrono::duration_cast&lt;std::chrono::milliseconds&gt;(
+<span class="ln">1138</span>                            std::chrono::steady_clock::now() - frameStart)
+<span class="ln">1139</span>                            .count();
+<span class="ln">1140</span>         if (elapsed &lt; 16)
+<span class="ln">1141</span>             std::this_thread::sleep_for(std::chrono::milliseconds(16 - elapsed));
+<span class="ln">1142</span>     }
+<span class="ln">1143</span>     return 0;
+<span class="ln">1144</span> }
+<span class="ln">1145</span> 
+<span class="ln">1146</span> // ============================================================================
+<span class="ln">1147</span> // KNOWN LIMITATIONS &amp; NEXT STEPS
+<span class="ln">1148</span> // ----------------------------------------------------------------------------
+<span class="ln">1149</span> //  * Terminal-only rendering: the &quot;graphics&quot; are ASCII/ANSI cells, so
+<span class="ln">1150</span> //    sprites are chunky and there is no real 3D or sprite-sheet art.
+<span class="ln">1151</span> //    A follow-up port to a proper 2D library (e.g. SDL2) would allow
+<span class="ln">1152</span> //    drawn skaters, particle sparks on grinds, and a proper sound track.
+<span class="ln">1153</span> //  * Keyboard input is press-based (termios has no key-release events), so
+<span class="ln">1154</span> //    held keys are inferred from OS key-repeat; on a system with repeat
+<span class="ln">1155</span> //    disabled, movement would feel steppy.
+<span class="ln">1156</span> //  * Trick physics are deliberately arcade-simple: flips/spins are timed
+<span class="ln">1157</span> //    angle animations rather than rigid-body board physics, and landing
+<span class="ln">1158</span> //    quality only checks flip/spin completion, not body position.
+<span class="ln">1159</span> //  * The world is one flat side-scrolling strip with ramps and a deck --
+<span class="ln">1160</span> //    no bowls, vert ramps, ledges, or drop-ins, and NPCs are decorative
+<span class="ln">1161</span> //    walkers with only a simple bump interaction.
+<span class="ln">1162</span> //  * Scoring is a fixed table with a flat combo multiplier; a richer
+<span class="ln">1163</span> //    system would weight trick difficulty, grind length, and link variety.
+<span class="ln">1164</span> //  * The best score is kept in memory only; persisting it to a file and
+<span class="ln">1165</span> //    adding a session timer display, replays, and more parks would be the
+<span class="ln">1166</span> //    natural next steps.
+<span class="ln">1167</span> // ============================================================================</pre>
   </div>
 
   <div class="controls-bar">
-    <span>ENTER Start · A/D or ←/→ Push/Turn · W/SPACE Ollie · S Grind · J/K/L/I/O Tricks/Grabs · R Restart · P Pause</span>
+    <span>ENTER/SPACE Start · A/D Move/Spin · W Pump · S Brake · SPACE Ollie · J/K/L Flips · G Grab · Q/E Spin · R Restart · P Pause</span>
     <span class="focus-hint">Click game canvas to capture keyboard</span>
   </div>
 

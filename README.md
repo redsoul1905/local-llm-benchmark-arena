@@ -5,11 +5,15 @@ Interactive side-by-side 50/50 fullscreen comparison dashboard and double-blind 
 - **Live Interactive Arena:** https://redsoul1905.github.io/local-llm-benchmark-arena/
 
 ## Models Tested (Isolated Zero-Memory Hermes Sandboxes, MAX / xhigh Thinking)
-1. **Mistral 5 Nano Preview MXFP4** (Basalt v0.10.0, 128K) — **88.6 / 100** (620/700, 4× #1, 7/7 Top-2)
+1. **Mistral 5 Nano Preview MXFP4** (Basalt v0.10.0, 128K) — **89.0 / 100** (623/700, 4× #1, 7/7 Top-2)
 2. **Qwen 4 35B A3B ExpQ8** (Basalt 0.7.1, 128K) — **70.4 / 100** (493/700, 1× #1, fastest at 135.2 t/s)
-3. **Qwen 3.8 Flash Next Q8 / DQ8** (Basalt 0.5.5, 128K) — **62.6 / 100** (438/700, 2× #1)
-4. **Qwen 3.8 Flash Next Q3 XXS** (Basalt 0.5.5, 128K) — **61.4 / 100** (430/700)
-5. **Muse Glimmer 1.5 30B INT4 + DFlash-2** (llama.cpp, 64K) — **60.3 / 100** (422/700, lowest token spend at 1.56M)
+3. **Qwen 3.8 Flash Next Q8 / DQ8** (Basalt 0.5.5, 128K) — **63.4 / 100** (444/700, 2× #1)
+4. **Muse Glimmer 1.5 30B INT4 + DFlash-2 + Vision** (llama.cpp, 64K) — **62.7 / 100** (439/700, lowest token spend at 0.93M)
+5. **Qwen 3.8 Flash Next Q3 XXS** (Basalt 0.5.5, 128K) — **59.9 / 100** (419/700)
+
+All 35 outputs were re-judged in one fresh double-blind round after Muse Glimmer 1.5 was re-run with vision enabled.
+
+**Limitations:** one run per model per prompt, one LLM judge per prompt, and engines/quants/context differ per model (whatever fits a 16 GB GPU). Differences of a few points in the middle of the table are within noise.
 
 ## Charts
 ![Leaderboard](charts/01_overall_leaderboard.png)
