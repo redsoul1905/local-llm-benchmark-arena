@@ -687,7 +687,7 @@
       <div class="brand-logo">50</div>
       <div>
         <h1>Local LLM Benchmark Arena</h1>
-        <div class="brand-sub" id="subtitleText">Isolated Hermes Sandbox (Zero Memory / Zero History) · MAX Thinking · 128K Context · 150 Turns · Click 2 cards for 50/50 Fullscreen</div>
+        <div class="brand-sub" id="subtitleText">Isolated Hermes Sandbox (Zero Memory / Zero History) · max reasoning (Glimmer: xhigh) · 128K context (Glimmer: 64K) · 150 Turns · Click 2 cards for 50/50 Fullscreen</div>
       </div>
     </div>
 
@@ -886,6 +886,12 @@ function translateStep(step) {
   return step;
 }
 
+function fmtTotalMin(m) {
+  if (m == null) return '—';
+  const h = Math.floor(m / 60), mm = Math.round(m % 60);
+  return `${Math.round(m)} min (${h}h ${String(mm).padStart(2,'0')}m)`;
+}
+
 function getBlindScore(promptId, modelId) {
   const rows = BLIND_SCORES?.prompts?.[promptId]?.rows || [];
   return rows.find(x => x.model_id === modelId) || null;
@@ -902,7 +908,7 @@ function buildBlindTabHTML() {
       <td style="font-family:var(--font-mono);font-weight:700;color:${i===0?'#38bdf8':'#e2e8f0'}">${s.avg_total.toFixed(1)} / 100</td>
       <td style="font-family:var(--font-mono)">${s.total_points} / 700</td>
       <td style="font-family:var(--font-mono)">${s.wins}× #1 · ${s.podiums}× Top-2</td>
-      <td style="font-family:var(--font-mono)">${s.min_score}–${s.max_score}</td>
+      <td style="font-family:var(--font-mono);color:#fcd34d" title="Score range ${s.min_score}–${s.max_score}">${fmtTotalMin(s.total_duration_min)}</td>
       <td style="font-family:var(--font-mono)">${s.avg_prompt.toFixed(1)} / 35</td>
       <td style="font-family:var(--font-mono)">${s.avg_visual.toFixed(1)} / 30</td>
       <td style="font-family:var(--font-mono)">${s.avg_code.toFixed(1)} / 20</td>
@@ -965,7 +971,7 @@ function buildBlindTabHTML() {
         <table class="matrix-table">
           <thead>
             <tr>
-              <th>Rank</th><th>Model</th><th>Avg Score</th><th>Total</th><th>Wins / Top-2</th><th>Min–Max</th>
+              <th>Rank</th><th>Model</th><th>Avg Score</th><th>Total</th><th>Wins / Top-2</th><th>Total Time (all 7 tests)</th>
               <th>Prompt</th><th>Visual</th><th>Code</th><th>Stability</th><th>Avg Speed</th><th>Total Tokens</th>
             </tr>
           </thead>
